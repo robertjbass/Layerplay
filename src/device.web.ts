@@ -43,13 +43,13 @@ export async function inputs(): Promise<Device[]> {
 let moduleContext: AudioContext | undefined
 async function install(audio: AudioContext) {
   if (audio === moduleContext) return
-  // Pack 16 render quanta per message. Timestamp the first frame on the same
+  // Pack two render quanta per message. Timestamp the first frame on the same
   // clock used by playback. The worklet's output stays silent (no live monitor).
   const source = `
     class Recorder extends AudioWorkletProcessor {
       constructor() {
         super()
-        this.buffer = new Float32Array(2048)
+        this.buffer = new Float32Array(256)
         this.at = 0
       }
       process(inputs) {
@@ -93,6 +93,11 @@ export async function capture(uid: string): Promise<Input> {
       buffers.push(data.block)
     }
     source.connect(recorder).connect(audio.destination)
+    async function snapshot() {
+      const pcm = new Float32Array(buffers.length * 256)
+      buffers.forEach((b, i) => pcm.set(b, i * 256))
+      return resample(pcm, audio.sampleRate)
+    }
     return {
       listenForStop: (finish, failed) => listenForStop(mic.getAudioTracks()[0], finish, failed),
       name: mic.getAudioTracks()[0].label || 'Microphone',
@@ -103,11 +108,8 @@ export async function capture(uid: string): Promise<Input> {
         recorder.disconnect()
         mic.getTracks().forEach((t) => t.stop())
       },
-      async finish() {
-        const pcm = new Float32Array(buffers.length * 2048)
-        buffers.forEach((b, i) => pcm.set(b, i * 2048))
-        return resample(pcm, audio.sampleRate)
-      },
+      snapshot,
+      finish: snapshot,
     }
   } catch (e) {
     mic.getTracks().forEach((t) => t.stop())

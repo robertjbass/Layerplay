@@ -110,8 +110,16 @@ const Dial = memo(function Dial({ beats }: { beats: number }) {
 function Turntable({ l, size, record }: { l: Looper; size: number; record(): void }) {
   const { phase, fraction, beat } = l.clock
   const color = colors[l.selected % colors.length]
-  const recording = phase === 'Recording'
-  const label = recording ? 'Finish' : l.busy ? 'Cancel' : l.tracks[l.selected].take ? 'Retake' : 'Record'
+  const recording = phase === 'Recording' || phase === 'Layering'
+  const label = recording
+    ? 'Finish'
+    : l.busy
+      ? 'Cancel'
+      : l.freeform && l.filled
+        ? 'Layer'
+        : l.tracks[l.selected].take
+          ? 'Retake'
+          : 'Record'
   return (
     <View
       style={[
@@ -152,7 +160,15 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
         </Svg>
         <Btn
           action={recording ? l.finish : record}
-          label={recording ? 'Finish' : l.busy ? 'Cancel take' : label + ' track ' + (l.selected + 1)}
+          label={
+            recording
+              ? 'Finish'
+              : l.busy
+                ? 'Cancel take'
+                : label === 'Layer'
+                  ? 'Record new layer'
+                  : label + ' track ' + (l.selected + 1)
+          }
           style={{
             width: size * 0.475,
             height: size * 0.475,
@@ -163,7 +179,7 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
         >
           {l.busy ? (
             <Text style={{ fontFamily: bold, color: ink, fontSize: size * 0.12, lineHeight: size * 0.135 }}>
-              {phase === 'Count in' ? beat : phase === 'Recording' ? '●' : '···'}
+              {phase === 'Count in' ? beat : recording ? '●' : '···'}
             </Text>
           ) : (
             <View
@@ -225,11 +241,11 @@ const Wave = memo(function Wave({
   }, [track.take, reduce])
   return (
     <Svg width="100%" height={40} viewBox="0 0 270 40" preserveAspectRatio="none">
-      {Array.from({ length: Math.ceil(beats) - 1 }, (_, i) => (
+      {Array.from({ length: Math.ceil(beats / Math.ceil(beats / 24)) - 1 }, (_, i) => (
         <Line
           key={i}
-          x1={(270 * (i + 1)) / beats}
-          x2={(270 * (i + 1)) / beats}
+          x1={(270 * (i + 1) * Math.ceil(beats / 24)) / beats}
+          x2={(270 * (i + 1) * Math.ceil(beats / 24)) / beats}
           y1="0"
           y2="40"
           stroke={(i + 1) % 4 === 0 ? '#939598' : '#56585d'}
@@ -311,21 +327,26 @@ function Studio() {
       ? 'Stay quiet for one pass'
       : status === 'Count in'
         ? 'Count in'
-        : status === 'Recording'
+        : status === 'Layering'
           ? l.voiceActive
             ? 'Say “stop loop”'
-            : 'Play now'
-          : status === 'Playing'
-            ? l.filled
-              ? 'Looping'
-              : 'Metronome'
-            : status === 'Ready'
-              ? 'Ready'
-              : status
+            : 'Recording layer ' + (l.selected + 1)
+          : status === 'Recording'
+            ? l.voiceActive
+              ? 'Say “stop loop”'
+              : 'Play now'
+            : status === 'Playing'
+              ? l.filled
+                ? 'Looping'
+                : 'Metronome'
+              : status === 'Ready'
+                ? 'Ready'
+                : status
   const size = desktop
     ? Math.min(316, width * 0.295)
     : Math.max(156, Math.min(small ? 180 : 228, width - 156))
-  const record = () => (l.busy ? l.stop() : current.take ? open('retake') : l.record())
+  const record = () =>
+    l.busy ? l.stop() : l.freeform ? l.runFreeform() : current.take ? open('retake') : l.record()
   const dismiss = () => {
     if (panel === 'trim') l.stop()
     open(null)
@@ -405,7 +426,27 @@ function Studio() {
           </View>
           <View style={{ flexGrow: 1, justifyContent: 'center', paddingVertical: desktop ? 28 : 4 }}>
             <View style={desktop && [s.row, { gap: width > 1000 ? 58 : 24 }]}>
-              <View style={[desktop && { flex: 1 }, { gap: desktop ? 18 : small ? 8 : 12 }]}>
+              <View style={[desktop && { flex: 1 }, { gap: desktop ? 14 : small ? 5 : 8 }]}>
+                <View style={[s.row, { backgroundColor: '#1c1d20', padding: 4, borderRadius: 13 }]}>
+                  {['Preset', 'Freeform'].map((title, i) => (
+                    <Btn
+                      key={title}
+                      label={title}
+                      style={{
+                        flex: 1,
+                        minHeight: 38,
+                        borderRadius: 10,
+                        backgroundColor: l.freeform === !!i ? '#3c3d43' : 'transparent',
+                      }}
+                      disabled={locked && l.freeform !== !!i}
+                      action={() => l.changeFlow(!!i)}
+                    >
+                      <Text style={[s.main, { fontSize: 15, color: l.freeform === !!i ? white : dim }]}>
+                        {title}
+                      </Text>
+                    </Btn>
+                  ))}
+                </View>
                 <View style={[s.between, s.settings]}>
                   <Step
                     value={l.bpm}
@@ -417,25 +458,33 @@ function Studio() {
                     disabled={locked}
                   />
                   <View style={{ width: 1, height: 24, backgroundColor: line }} />
-                  <View style={[s.row, { gap: 1 }]}>
-                    {[1, 2, 4].map((n) => (
-                      <Btn
-                        key={n}
-                        label={n + (n === 1 ? ' bar' : ' bars')}
-                        action={() => l.changeLength(n)}
-                        disabled={locked && l.bars !== n}
-                        style={{
-                          width: width < 360 ? 28 : 34,
-                          height: 34,
-                          borderRadius: 9,
-                          backgroundColor: l.bars === n ? '#404146' : 'transparent',
-                        }}
-                      >
-                        <Text style={s.main}>{n}</Text>
-                      </Btn>
-                    ))}
-                    <Text style={[s.caption, { marginHorizontal: 6 }]}>bars</Text>
-                  </View>
+                  {l.freeform ? (
+                    <View style={[s.row, { paddingRight: 10 }]}>
+                      <Text style={s.caption}>
+                        {l.filled ? l.cycle.toFixed(2) + 's loop' : 'Finish to loop'}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={[s.row, { gap: 1 }]}>
+                      {[1, 2, 4].map((n) => (
+                        <Btn
+                          key={n}
+                          label={n + (n === 1 ? ' bar' : ' bars')}
+                          action={() => l.changeLength(n)}
+                          disabled={locked && l.bars !== n}
+                          style={{
+                            width: width < 360 ? 28 : 34,
+                            height: 34,
+                            borderRadius: 9,
+                            backgroundColor: l.bars === n ? '#404146' : 'transparent',
+                          }}
+                        >
+                          <Text style={s.main}>{n}</Text>
+                        </Btn>
+                      ))}
+                      <Text style={[s.caption, { marginHorizontal: 6 }]}>bars</Text>
+                    </View>
+                  )}
                 </View>
                 <View style={s.between}>
                   <View style={[s.row, { gap: 6 }]}>
@@ -518,13 +567,51 @@ function Studio() {
                   <Text style={s.body}>·</Text>
                   <Text style={s.body}>
                     {(
-                      l.cycle * (status === 'Playing' || status === 'Recording' ? l.clock.fraction : 1)
+                      l.clock.elapsed ??
+                      (l.freeform && !l.filled
+                        ? 0
+                        : l.cycle *
+                          (status === 'Layering' || status === 'Playing' || status === 'Recording'
+                            ? l.clock.fraction
+                            : 1))
                     ).toFixed(1)}
                     s
                   </Text>
                 </View>
               </View>
               <View style={[desktop && { flex: 1 }, { gap: small ? 6 : 10, marginTop: desktop ? 0 : 12 }]}>
+                {l.freeform && !l.filled && (
+                  <View style={{ gap: 10 }}>
+                    <Text style={s.eyebrow}>AFTER THE FIRST LOOP</Text>
+                    <View style={[s.row, { gap: 8 }]}>
+                      {['Play first', 'Layer immediately'].map((title, i) => (
+                        <Btn
+                          key={title}
+                          label={title}
+                          action={() => l.setImmediate(!!i)}
+                          disabled={l.busy}
+                          style={{
+                            flex: 1,
+                            minHeight: 44,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: l.immediate === !!i ? accent : line,
+                            backgroundColor: l.immediate === !!i ? '#30221f' : '#1c1d20',
+                          }}
+                        >
+                          <Text style={[s.caption, { color: l.immediate === !!i ? accent : white }]}>
+                            {title}
+                          </Text>
+                        </Btn>
+                      ))}
+                    </View>
+                    <Text style={s.caption}>
+                      {l.immediate
+                        ? 'Finish starts recording a new layer right away.'
+                        : 'Finish starts playback. Tap Layer when ready.'}
+                    </Text>
+                  </View>
+                )}
                 <View style={s.between}>
                   <Text style={s.eyebrow}>TRACKS</Text>
                   <Btn
@@ -568,17 +655,18 @@ function Studio() {
                         </Text>
                         <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
                           <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} />
-                          {(l.playing || status === 'Recording') && (has || (active && l.busy)) && (
-                            <View
-                              style={{
-                                position: 'absolute',
-                                left: l.clock.fraction * 100 + '%',
-                                height: '100%',
-                                width: 2,
-                                backgroundColor: white,
-                              }}
-                            />
-                          )}
+                          {(l.playing || status === 'Recording' || status === 'Layering') &&
+                            (has || (active && l.busy)) && (
+                              <View
+                                style={{
+                                  position: 'absolute',
+                                  left: l.clock.fraction * 100 + '%',
+                                  height: '100%',
+                                  width: 2,
+                                  backgroundColor: white,
+                                }}
+                              />
+                            )}
                         </View>
                       </Btn>
                       {has ? (
@@ -664,34 +752,38 @@ function Studio() {
                   <Plus color={white} size={17} />
                   <Text style={[s.body, { color: white }]}>Add track</Text>
                 </Btn>
-                <Btn
-                  label={l.reduce ? 'Disable bleed reduction' : 'Enable bleed reduction'}
-                  disabled={l.busy}
-                  action={l.toggle}
-                  style={[s.between, { paddingVertical: 10, gap: 10 }]}
-                >
-                  <AudioLines size={20} color={l.reduce ? accent : dim} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[s.body, { color: white }]}>Reduce speaker bleed</Text>
-                    <Text style={s.caption}>
-                      {l.reduce
-                        ? 'Stay quiet during the listening pass.'
-                        : 'For layering without headphones'}
-                    </Text>
-                  </View>
-                  <View
-                    style={{
-                      width: 43,
-                      height: 25,
-                      borderRadius: 20,
-                      backgroundColor: l.reduce ? accent : '#44454b',
-                      padding: 3,
-                      alignItems: l.reduce ? 'flex-end' : 'flex-start',
-                    }}
+                {l.freeform ? (
+                  <Text style={s.caption}>Use headphones for live layering. No extra listening pass.</Text>
+                ) : (
+                  <Btn
+                    label={l.reduce ? 'Disable bleed reduction' : 'Enable bleed reduction'}
+                    disabled={l.busy}
+                    action={l.toggle}
+                    style={[s.between, { paddingVertical: 10, gap: 10 }]}
                   >
-                    <View style={{ width: 19, height: 19, borderRadius: 12, backgroundColor: white }} />
-                  </View>
-                </Btn>
+                    <AudioLines size={20} color={l.reduce ? accent : dim} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.body, { color: white }]}>Reduce speaker bleed</Text>
+                      <Text style={s.caption}>
+                        {l.reduce
+                          ? 'Stay quiet during the listening pass.'
+                          : 'For layering without headphones'}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        width: 43,
+                        height: 25,
+                        borderRadius: 20,
+                        backgroundColor: l.reduce ? accent : '#44454b',
+                        padding: 3,
+                        alignItems: l.reduce ? 'flex-end' : 'flex-start',
+                      }}
+                    >
+                      <View style={{ width: 19, height: 19, borderRadius: 12, backgroundColor: white }} />
+                    </View>
+                  </Btn>
+                )}
               </View>
             </View>
             {!!l.message && !panel && (
@@ -742,6 +834,8 @@ function Studio() {
                 <TrimEditor
                   take={current.take}
                   region={l.region}
+                  bpm={l.bpm}
+                  freeform={l.freeform}
                   bars={l.bars}
                   color={color}
                   playing={l.playing}

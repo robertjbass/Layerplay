@@ -10,6 +10,7 @@ export type Input = {
   name: string
   close(): void
   time(): number
+  snapshot(): Promise<Float32Array>
   finish(): Promise<Float32Array>
 }
 export const empty = (): Track => ({ muted: false, gain: 1 })
@@ -221,11 +222,13 @@ export function wav(data: Float32Array) {
 }
 
 // AVAudioRecorder may insert extra RIFF chunks before the sound data.
-export function readWav(data: ArrayBuffer) {
+export function readWav(data: ArrayBuffer, growing = false) {
   const view = new DataView(data)
   let rate = 0
   for (let i = 12; i + 8 <= data.byteLength;) {
-    const size = view.getUint32(i + 4, true)
+    let size = view.getUint32(i + 4, true)
+    // A live WAV may only finalize the data size when recording ends.
+    if (growing && view.getUint32(i) === 0x64617461) size = data.byteLength - i - 8
     const chunk = view.getUint32(i)
     if (
       chunk === 0x666d7420 &&
@@ -246,4 +249,40 @@ export function readWav(data: ArrayBuffer) {
     i += 8 + size + (size % 2)
   }
   throw new Error('Expected a mono PCM WAV recording.')
+}
+
+// Freeform uses the first take's frame count, even between beats. Later
+// passes wrap around that clock and remain independently mutable tracks.
+export function sourceLength(tracks: Track[], fallback: number) {
+  const first = tracks.find((t) => t.take)?.take
+  return first?.source?.raw.length ?? first?.raw.length ?? fallback
+}
+
+export function captureRange(pcm: Float32Array, start: number, end: number, offsetMs: number): Take {
+  const from = Math.round(start * RATE) + Math.round((offsetMs * RATE) / 1000)
+  const n = Math.round((end - start) * RATE)
+  if (n < 1 || from >= pcm.length || pcm.length - from < n - RATE * 0.25)
+    throw new Error('Microphone stopped during this take. Check the connection.')
+  const raw = new Float32Array(n)
+  const skip = Math.max(0, -from)
+  if (skip < n) raw.set(pcm.subarray(Math.max(0, from), Math.max(0, from + n)), skip)
+  if (!raw.some((v) => Math.abs(v) > 0.00001)) throw new Error('No signal. Check your input and try again.')
+  return { raw: fade(raw) }
+}
+
+export function layerTake(take: Take, phase: number, range: Region, fullLength: number): Take {
+  const length = range.to - range.from
+  const raw = new Float32Array(length)
+  let at = ((Math.round(phase * RATE) % length) + length) % length
+  for (let i = 0; i < take.raw.length; i++) {
+    raw[at] += take.raw[i]
+    if (++at === length) at = 0
+  }
+  return placeTake({ raw }, range, fullLength)
+}
+
+export function layerIndex(tracks: Track[], selected: number) {
+  if (!tracks[selected]?.take) return selected
+  const free = tracks.findIndex((t) => !t.take)
+  return free === -1 ? tracks.length : free
 }

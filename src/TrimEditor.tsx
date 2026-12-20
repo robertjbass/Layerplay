@@ -9,6 +9,8 @@ type Props = {
   take: Take
   region: Region
   bars: number
+  bpm: number
+  freeform: boolean
   reduce: boolean
   color: string
   playing: boolean
@@ -78,6 +80,8 @@ export function TrimEditor({
   take,
   region,
   bars,
+  bpm,
+  freeform,
   reduce,
   color,
   playing,
@@ -87,13 +91,14 @@ export function TrimEditor({
   apply,
 }: Props) {
   const [draft, setDraft] = useState(region)
-  const [snap, setSnap] = useState(true)
+  const [snap, setSnap] = useState(!freeform)
   const [width, setWidth] = useState(1)
   const dragStart = useRef(0)
   const source = take.source ?? take
   const pcm = (reduce && source.clean) || source.raw
   const total = pcm.length
-  const beats = bars * 4
+  const beats = freeform ? (total * bpm) / (RATE * 60) : bars * 4
+  const spacing = beats > 16 ? Math.ceil(beats / 16 / 4) * 4 : 1
   const step = total / beats
   const span = draft.to - draft.from
   const wave = useMemo(() => {
@@ -112,7 +117,7 @@ export function TrimEditor({
   }, [pcm])
   function change(edge: Edge, frame: number) {
     if (playing) stop()
-    const min = snap ? Math.floor(step) : Math.round(RATE * 0.1)
+    const min = Math.min(total, snap ? Math.floor(step) : Math.round(RATE * 0.1))
     const next = Math.round(snap ? Math.round(frame / step) * step : frame)
     setDraft((d) => ({
       ...d,
@@ -133,10 +138,20 @@ export function TrimEditor({
         Drag the handles to set the loop for all tracks. The original takes are kept.
       </Text>
       <View style={{ marginHorizontal: 8 }}>
-        <View style={{ flexDirection: 'row', marginBottom: 6 }}>
-          {Array.from({ length: beats }, (_, i) => (
-            <Text key={i} style={[t.mark, { color: i % 4 === 0 ? color : '#aeafb5' }]}>
-              {(i % 4) + 1}
+        <View style={{ flexDirection: 'row', height: 20, marginBottom: 6 }}>
+          {Array.from({ length: Math.ceil(beats / spacing) }, (_, i) => (
+            <Text
+              key={i}
+              style={[
+                t.mark,
+                {
+                  position: 'absolute',
+                  left: (100 * i * spacing) / beats + '%',
+                  color: (i * spacing) % 4 === 0 ? color : '#aeafb5',
+                },
+              ]}
+            >
+              {spacing > 1 ? (i * spacing) / 4 + 1 : (i % 4) + 1}
             </Text>
           ))}
         </View>
@@ -145,11 +160,11 @@ export function TrimEditor({
           style={{ height: 138, backgroundColor: '#121316' }}
         >
           <Svg width="100%" height="100%" viewBox="0 0 300 100" preserveAspectRatio="none">
-            {Array.from({ length: beats * 2 + 1 }, (_, i) => (
+            {Array.from({ length: Math.ceil((beats * 2) / spacing) }, (_, i) => (
               <Line
                 key={i}
-                x1={(300 * i) / (beats * 2)}
-                x2={(300 * i) / (beats * 2)}
+                x1={(300 * i * spacing) / (beats * 2)}
+                x2={(300 * i * spacing) / (beats * 2)}
                 y1={0}
                 y2={100}
                 stroke={i % 8 === 0 ? '#85868a' : i % 2 === 0 ? '#54565b' : '#292b30'}

@@ -3,6 +3,10 @@ import { AppState, Platform } from 'react-native'
 import {
   cut,
   beatSpan,
+  sourceLength,
+  captureRange,
+  layerIndex,
+  layerTake,
   trimLoop,
   placeTake,
   loopRegion,
@@ -23,10 +27,13 @@ import {
 import { capture, inputs, play, save, voiceAvailable } from './device'
 
 export const system = { name: 'System default', uid: '' }
-const initial = { phase: 'Ready', fraction: 0, beat: 0 }
+const initial = { phase: 'Ready', fraction: 0, beat: 0, elapsed: undefined as number | undefined }
 const blank = () => [empty()]
 
 export function useLooper() {
+  const [freeform, setFreeform] = useState(false)
+  const [immediate, setImmediate] = useState(false)
+  const finishedAt = useRef<number | null>(null)
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
   const [mode, setMode] = useState<Metronome>('Off')
@@ -40,7 +47,7 @@ export function useLooper() {
   const [devices, list] = useState<Device[]>([])
   const [route, label] = useState('')
   const [message, note] = useState('')
-  const [clock, show] = useState(initial)
+  const [clock, show] = useState<Omit<typeof initial, 'elapsed'> & { elapsed?: number }>(initial)
   const [searching, search] = useState(false)
   const [sharing, share] = useState(false)
   const [voice, setVoice] = useState(false)
@@ -54,10 +61,10 @@ export function useLooper() {
   const filled = tracks.some((t) => t.take)
   const playing = clock.phase === 'Playing'
   const busy = !playing && clock.phase !== 'Ready'
-  const fullLength = frames(bpm, bars)
+  const fullLength = sourceLength(tracks, frames(bpm, bars))
   const region = loopRegion(tracks, fullLength)
   const cycle = (region.to - region.from) / RATE
-  const beats = beatSpan(region.to - region.from, bpm, bars)
+  const beats = freeform && !filled ? 4 : beatSpan(region.to - region.from, bpm, bars)
 
   function release() {
     generation.current++
@@ -113,7 +120,194 @@ export function useLooper() {
     }
   }
 
+  // Keep the same trigger for the main button and the optional voice command.
+  function finish() {
+    if (finishedAt.current === null) finishedAt.current = input.current?.time() ?? 0
+    endRequested.current = true
+  }
+
+  function armVoice(mic: Input, id: number) {
+    if (!voice || !mic.listenForStop) return
+    recognizer.current = mic.listenForStop(
+      () => {
+        if (generation.current === id) finish()
+      },
+      () => {
+        if (generation.current !== id) return
+        setVoiceActive(false)
+        note('Voice stop unavailable. Use Finish to keep this take.')
+      },
+    )
+    setVoiceActive(!!recognizer.current)
+  }
+  function disarmVoice() {
+    recognizer.current?.()
+    recognizer.current = undefined
+    setVoiceActive(false)
+  }
+
+  async function runFreeform() {
+    // Keep playback running when punching into a loop midway through a pass.
+    if (!filled) stop()
+    const id = ++generation.current
+    const active = () => generation.current === id
+    const tail =
+      (Platform.OS === 'web' ? 0.012 : Platform.OS === 'android' ? 0.12 : 0.04) + Math.max(0, offset / 1000)
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+    note('')
+    finishedAt.current = null
+    show({ ...initial, phase: 'Connecting' })
+    let base = tracks
+    try {
+      let mic = await capture(device.uid)
+      if (!active()) return mic.close()
+      input.current = mic
+      label(mic.name)
+      let start = 0
+      let layerStart = 0
+      let target = selected
+
+      if (!filled) {
+        // Only the very first take has a count-in. The metronome can loop
+        // independently for as long as the musician keeps playing.
+        const bar = frames(bpm, 1) / RATE
+        const clicks = mode === 'Audio' || (countIn && mode === 'Off')
+        if (clicks) {
+          const player = await play(monitor(new Float32Array(), bpm, 1, 'Audio'), mode === 'Audio')
+          if (!active()) return player.stop()
+          output.current = player
+          const readyBy = performance.now() + 5000
+          while (active() && (player.time() <= 0 || mic.time() <= 0)) {
+            if (performance.now() > readyBy)
+              throw new Error('Unable to start the click. Check your audio output.')
+            await wait(8)
+          }
+          if (!active()) return
+          start = Math.max(0, mic.time() - player.time())
+        }
+        if (countIn) start += bar
+        let armed = false
+        while (active()) {
+          const elapsed = mic.time() - start
+          const count = elapsed < 0
+          if (!count && !armed) {
+            armed = true
+            armVoice(mic, id)
+          }
+          const fraction = count ? Math.max(0, 1 + elapsed / bar) : (elapsed / bar) % 1
+          show({
+            phase: count ? 'Count in' : 'Recording',
+            fraction,
+            beat: 1 + Math.floor(fraction * 4),
+            elapsed: Math.max(0, elapsed),
+          })
+          if (!count && finishedAt.current !== null) break
+          await wait(12)
+        }
+        if (!active()) return
+        const boundary = finishedAt.current ?? mic.time()
+        disarmVoice()
+        if (boundary - start < 0.1) throw new Error('Play a longer first phrase to set the loop.')
+        output.current?.stop()
+        output.current = null
+        show({ ...initial, phase: 'Closing loop' })
+        await wait(tail * 1000)
+        if (!active()) return
+
+        let continued = false
+        let pcm: Float32Array | undefined
+        if (immediate) {
+          // Some iOS recorders finalize the WAV header only on stop. If the
+          // live file has not caught up, re-arm below before playing the mix.
+          try {
+            const snapshot = await mic.snapshot()
+            if (snapshot.length >= Math.round((boundary + offset / 1000) * RATE) - 128) {
+              pcm = snapshot
+              continued = true
+            }
+          } catch {
+            /* Read the finalized file instead. */
+          }
+        }
+        if (!active()) return
+        if (!pcm) pcm = await mic.finish()
+        if (!active()) return
+        const take = captureRange(pcm, start, boundary, offset)
+        base = tracks.slice()
+        base[selected] = { ...empty(), take }
+        previous(tracks)
+        setTracks(base)
+        if (!immediate) return await listen(base)
+        if (continued) layerStart = boundary
+        else {
+          mic.close()
+          input.current = null
+          mic = await capture(device.uid)
+          if (!active()) return mic.close()
+          input.current = mic
+        }
+      }
+      if (!active()) return
+      const original = sourceLength(base, fullLength)
+      const range = loopRegion(base, original)
+      const duration = (range.to - range.from) / RATE
+      const layerBeats = beatSpan(range.to - range.from, bpm, bars)
+      target = layerIndex(base, selected)
+      const armedTracks = base.slice()
+      if (target === armedTracks.length) armedTracks.push(empty())
+      setTracks(armedTracks)
+      select(target)
+      if (!output.current) {
+        const player = await play(monitor(mix(base, false), bpm, bars, mode), true)
+        if (!active()) return player.stop()
+        output.current = player
+      }
+      const backing = output.current
+      finishedAt.current = null
+      armVoice(mic, id)
+      // Estimate which point in the backing loop corresponds to the first
+      // captured sample. This works for both a fresh layer and a mid-loop tap.
+      let phase = backing.time() - mic.time() + layerStart
+      let aligned = false
+      while (active()) {
+        const position = backing.time()
+        const elapsed = mic.time() - layerStart
+        if (!aligned && elapsed > 0.1 && position > 0) {
+          phase = position - elapsed
+          aligned = true
+        }
+        const fraction = (position / duration) % 1
+        show({ phase: 'Layering', fraction, beat: 1 + Math.floor(fraction * layerBeats) })
+        if (finishedAt.current !== null) break
+        await wait(12)
+      }
+      if (!active()) return
+      disarmVoice()
+      const end = finishedAt.current ?? mic.time()
+      show({ ...initial, phase: 'Mixing' })
+      await wait(tail * 1000)
+      if (!active()) return
+      const pcm = await mic.finish()
+      if (!active()) return
+      const captured = captureRange(pcm, layerStart, end, offset)
+      const next = armedTracks.slice()
+      next[target] = { ...empty(), take: layerTake(captured, phase, range, original) }
+      previous(base)
+      setTracks(next)
+      await listen(next, false, true)
+    } catch (err) {
+      if (!active()) return
+      if (base.some((track) => track.take)) {
+        note(err instanceof Error ? err.message : 'Could not capture the layer.')
+        setTracks(base)
+        select(Math.min(selected, base.length - 1))
+        await listen(base, false, true)
+      } else fail(err)
+    }
+  }
+
   async function record(index = selected) {
+    finishedAt.current = null
     stop()
     note('')
     select(index)
@@ -144,15 +338,7 @@ export function useLooper() {
         show(guideClock(plan, frame, bars))
         if (frame >= plan.start && voice && !attemptedVoice && mic.listenForStop) {
           attemptedVoice = true
-          const failed = () => {
-            if (!active()) return
-            setVoiceActive(false)
-            note('Voice stop unavailable. Use Finish or wait for the loop to end.')
-          }
-          recognizer.current = mic.listenForStop(() => {
-            if (active()) endRequested.current = true
-          }, failed)
-          setVoiceActive(!!recognizer.current)
+          armVoice(mic, id)
         }
         if (endRequested.current) {
           duration = Math.min(duration, Math.max(Math.round(RATE * 0.25), frame - plan.start))
@@ -320,8 +506,17 @@ export function useLooper() {
     checkingVoice,
     voiceActive,
     toggleVoice,
-    finish: () => {
-      endRequested.current = true
+    finish,
+    runFreeform,
+    freeform,
+    immediate,
+    setImmediate,
+    changeFlow: (free: boolean) => {
+      if (filled || playing || busy || free === freeform) return
+      previous(undefined)
+      setFreeform(free)
+      if (free) setReduce(false)
+      note('')
     },
     cycle,
     beats,

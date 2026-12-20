@@ -90,6 +90,10 @@ export async function capture(uid: string): Promise<Input> {
         name: device.name,
         time: () => rec.currentTime,
         close,
+        async snapshot() {
+          if (!rec.uri) throw new Error('Audio is still being written.')
+          return readWav(await new File(rec.uri).arrayBuffer(), true)
+        },
         async finish() {
           await rec.stop()
           if (!rec.uri) throw new Error('Recording stopped unexpectedly.')
@@ -122,6 +126,9 @@ export async function capture(uid: string): Promise<Input> {
       name: 'Android system input',
       close,
       time: () => (performance.now() - start) / 1000,
+      async snapshot() {
+        return readWav(await new File(uri!).arrayBuffer(), true)
+      },
       async finish() {
         const file = await stream.stopFileRecordingAsync()
         return readWav(await new File(file.uri).arrayBuffer())

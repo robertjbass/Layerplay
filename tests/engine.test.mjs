@@ -199,3 +199,27 @@ test('voice stop refuses remote recognition and only finishes on its keyword', a
     delete globalThis.SpeechRecognition
   }
 })
+
+test('freeform keeps exact non-grid length and places layers relative to the playback head', async () => {
+  const { captureRange, layerTake, sourceLength, layerIndex, trimLoop } = await import('../src/audio.ts')
+  const pcm = new Float32Array(180000)
+  pcm[48000 + 900] = 0.6
+  const take = captureRange(pcm, 1, 1 + 83127 / RATE, 0)
+  assert.equal(take.raw.length, 83127)
+  const tracks = [{ ...empty(), take }]
+  assert.equal(layerIndex(tracks, 0), 1)
+  assert.equal(layerIndex([...tracks, empty()], 0), 1)
+  const r = { from: 121, to: 70000 }
+  const length = r.to - r.from
+  assert.equal(sourceLength(trimLoop(tracks, r), 100), 83127)
+  const raw = new Float32Array(length + 1000)
+  raw[100] = 0.25
+  raw[length + 100] = 0.25
+  raw[900] = 0.2
+  const layered = layerTake({ raw }, -500 / RATE, r, 83127)
+  assert.equal(layered.raw.length, length)
+  assert.equal(layered.raw[length - 400], 0.5)
+  assert.equal(layered.raw[400], raw[900])
+  assert.equal(layered.source.raw[400 + r.from], raw[900])
+  assert.ok(take.raw[900] > 0.5)
+})
