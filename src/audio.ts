@@ -6,6 +6,7 @@ export type Track = { take?: Take; muted: boolean; gain: number }
 export type Device = { uid: string; name: string }
 export type Playback = { stop(): void; time(): number }
 export type Input = {
+  currentDevice?(): Promise<Device>
   listenForStop?(finish: () => void, failed: () => void): (() => void) | undefined
   name: string
   close(): void

@@ -5,7 +5,7 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 ## Play a loop
 
 1. Open the project in a compatible Expo Go client on the same Wi-Fi as the development computer. For a desktop mic, use the browser preview on localhost.
-2. Connect an interface before recording, or try the built-in microphone. On iOS and web, tap the input name at the bottom, then **Find connected inputs**. Allow microphone access. Android uses the system recording route.
+2. Connect an interface before recording, or try the built-in microphone. Tap the input name at the bottom, then **Find audio devices** where available. Allow microphone access. Expo Go on Android uses the system recording route.
 3. For **Preset**, pick a tempo and one, two or four bars. For **Freeform**, see the live controls below. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
 4. Choose **Off**, **Visual** or **Audio** for the metronome. Visual lights the four beats silently. Audio clicks on each beat with a higher pitch on beat one. With either enabled, tap **Play** to rehearse even before recording. Stop playback to change tempo or length. The click is excluded from WAV export, though a microphone can pick it up from speakers.
 5. **Count in** is independent and enabled by default. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
@@ -46,12 +46,25 @@ In Preset, turn on **Reduce speaker bleed** before adding a layer. Stay quiet du
 
 This experimental approach estimates a small time shift and gain and subtracts a matching reference. It skips weak matches. Changes in the room, automatic gain, clipping and playing during the listening pass can all affect the result. Use headphones or an interface with direct monitoring when possible.
 
+### Choose a route and calibrate timing
+
+Open **Audio settings → Find audio devices** after connecting your equipment. Scanning or changing a route stops playback. Pick **Record from** and **Play through** separately. The check marks show preferences. Check **Last detected** for the devices the app could verify. A mismatch produces a warning and stops calibration. Live takes continue so you can keep the performance. Some systems expose only the default route.
+
+- **Expo Go** supports calibration and manual offset. iPhone offers a microphone picker. Android uses the system input. Both use system playback. The phone can switch to a headset microphone when recording starts.
+- **Installed iOS build** — choose the built-in mic and **Bluetooth stereo**, then choose your earbuds in the system picker. This requests [stereo Bluetooth output](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/allowbluetootha2dp) without the hands-free profile. To use the headset mic instead, choose System default playback first. Phone speaker can force the built-in mic.
+- **Installed Android build** — choose a phone or interface input and the desired output. [Android routes](https://developer.android.com/reference/android/media/AudioRouting) are preferences. The app checks active streams. Some phones may decline a Bluetooth or USB combination.
+- **Web** — output selection needs [AudioContext.setSinkId](https://developer.mozilla.org/en-US/docs/Web/API/AudioContext/setSinkId) support, a secure context and browser permission. Otherwise use the system playback selector.
+
+[Start calibration](docs/calibration-preview.png) plays four listening clicks and eight playing clicks at 75 BPM. Stay quiet for the first four. Play a short muted note with each of the next eight clicks, following sound over the visual count. The app checks for repeated click leakage, then looks for at least five consistent note attacks. It reports a median suggestion in 5 ms steps. Tap **Apply** or **Try again**. Cancel or close settings to stop. Calibration audio is discarded and existing tracks stay intact.
+
+A positive offset advances late takes. A negative one delays early takes. The estimate includes playing habits and device delay. It cannot make Bluetooth playback arrive sooner. A Freeform first phrase without a click keeps its original attack. Adjustments are remembered for each selected pair until reload. System default and Bluetooth stereo are route choices that can each represent multiple physical devices. Recalibrate after reconnecting or changing accessories.
+
 ### Device limits
 
-- A Bluetooth device needs a recording input exposed to the app. Pair it in system settings first. iOS can expose [hands-free microphones](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/allowbluetoothhfp). Browser choices depend on the OS and browser. Android currently uses Expo's default mic path. Explicit [Android Bluetooth input routing](https://developer.android.com/develop/connectivity/bluetooth/ble-audio/audio-recording) remains future work. Wireless timing and sound quality vary.
+- Pair wireless accessories first. The OS decides which inputs and combinations are available. Headset microphones may reduce playback quality.
 - For a pickup, use a USB audio interface with an instrument input. The app takes a single mono source. No software monitoring or amplifier effects are applied.
 - All takes share a single frame length. A prepared WAV supplies the mobile count-in and backing. Playback is rendered as a single loop. There can be a pause when committing a take or changing the mix. Each track holds one take. The MVP cannot guarantee gapless live performance on every device.
-- Web capture uses an AudioWorklet. Native capture uses Expo's iOS PCM recorder and Android PCM stream. Recording, mixing and export run locally. No account, cloud storage or upload service is part of the app.
+- Web capture uses an AudioWorklet. Native capture uses Expo’s iOS PCM recorder and Android PCM stream in Expo Go. The installed Android build uses AudioRecord and AudioTrack for device selection. Recording, mixing and export run locally. No account, cloud storage or upload service is part of the app.
 
 ## Run again
 
@@ -59,11 +72,13 @@ Use a current Node version with TypeScript stripping support (tested with Node 2
 
 For desktop web, run `npm run web` and open the localhost address. A phone browser on a plain HTTP LAN address generally [cannot request a microphone](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). Use the native client on the phone.
 
+For native routing, use a [custom Expo build](https://docs.expo.dev/develop/development-builds/introduction/) with the local module under `modules/layerplay-routing`. Use `npx expo run:ios --device` with Xcode and signing, or `npx expo run:android --device` with Android SDK and JDK installed. Rebuild the app when changing native code. JavaScript bundles alone cannot install the module. Both native routing paths still need compilation and testing with real devices.
+
 ## Checks
 
 - `npm run typecheck` and `npm test` check types, frame math, speaker subtraction, capture bounds, mix controls, rate conversion and WAV encoding.
 - `npm run bundle` generates iOS and Android JavaScript bundles and the static web build. Phone binaries and signing are separate.
-- Serve the exported site with `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`. In another terminal run `npm run test:browser` with Chrome installed. The tests use synthetic microphone audio, a simulated local speech recognizer for the voice command, and muted output.
+- Serve the exported site with `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`. In another terminal run `npm run test:browser` with Chrome installed. The tests exercise both loop modes and calibrate against synthetic plucks with a known 175 ms delay. They use synthetic microphone audio, a simulated local speech recognizer for the voice command, and muted output.
 - Physical acceptance checks remain open. Record attacks against a downbeat with the mic, USB and any available Bluetooth mic. Listen for drift and latency. Compare the raw and reduced tracks with a stationary phone speaker. Try disconnecting the device and confirm recovery before relying on it live.
 
 ## Name

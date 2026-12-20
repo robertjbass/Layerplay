@@ -2,9 +2,42 @@ import { listenForStop } from './voice.web'
 export { voiceAvailable } from './voice.web'
 import { RATE, resample, wav, type Playback, type Input, type Device } from './audio'
 
-let ctx: AudioContext | undefined
+import type { Routing, CurrentRoute } from './routes'
+export const canChooseOutput = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype
+export const canChooseInput = true
+export const RoutePicker = null
+type RoutedContext = AudioContext & { sinkId?: string; setSinkId(id: string): Promise<void> }
+let ctx: RoutedContext | undefined
+let track: MediaStreamTrack | undefined
+let sinks: Device[] = []
+export function currentRoute(): CurrentRoute {
+  const result: CurrentRoute = {}
+  if (track)
+    result.input = {
+      uid: track.getSettings().deviceId || '',
+      name: track.readyState === 'ended' ? 'Disconnected' : track.label || 'Microphone',
+    }
+  if (ctx && canChooseOutput)
+    result.output = sinks.find((s) => s.uid === ctx?.sinkId) || {
+      uid: ctx.sinkId || '',
+      name: 'System default',
+    }
+  return result
+}
+export async function selectRoute(route: Routing) {
+  const audio = await context()
+  const id = route.output.uid
+  if (canChooseOutput && (audio.sinkId || '') !== id) {
+    try {
+      await audio.setSinkId(id)
+    } catch {
+      throw new Error('Output unavailable. Check browser permissions or choose System default.')
+    }
+  }
+}
 async function context() {
-  if (!ctx || ctx.state === 'closed') ctx = new AudioContext({ latencyHint: 'interactive' })
+  if (!ctx || ctx.state === 'closed')
+    ctx = new AudioContext({ latencyHint: 'interactive' }) as RoutedContext
   await ctx.resume()
   return ctx
 }
@@ -29,12 +62,19 @@ async function microphone(uid: string) {
   }
 }
 
-export async function inputs(): Promise<Device[]> {
+export async function devices() {
   const mic = await microphone('')
   try {
-    return (await navigator.mediaDevices.enumerateDevices())
-      .filter((d) => d.kind === 'audioinput')
-      .map((d, i) => ({ name: d.label || 'Input ' + (i + 1), uid: d.deviceId }))
+    const all = await navigator.mediaDevices.enumerateDevices()
+    const list = (kind: MediaDeviceKind) =>
+      all
+        .filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default')
+        .map((d, i) => ({
+          name: d.label || (kind === 'audioinput' ? 'Input ' : 'Output ') + (i + 1),
+          uid: d.deviceId,
+        }))
+    sinks = canChooseOutput ? list('audiooutput') : []
+    return { inputs: list('audioinput'), outputs: sinks }
   } finally {
     mic.getTracks().forEach((t) => t.stop())
   }
@@ -76,7 +116,9 @@ async function install(audio: AudioContext) {
   }
 }
 
-export async function capture(uid: string): Promise<Input> {
+export async function capture(route: Routing): Promise<Input> {
+  await selectRoute(route)
+  const uid = route.input.uid
   const audio = await context()
   await install(audio)
   const mic = await microphone(uid)
@@ -98,11 +140,13 @@ export async function capture(uid: string): Promise<Input> {
       buffers.forEach((b, i) => pcm.set(b, i * 256))
       return resample(pcm, audio.sampleRate)
     }
+    track = mic.getAudioTracks()[0]
     return {
       listenForStop: (finish, failed) => listenForStop(mic.getAudioTracks()[0], finish, failed),
       name: mic.getAudioTracks()[0].label || 'Microphone',
       time: () => (first === -1 ? 0 : audio.currentTime - first / audio.sampleRate),
       close() {
+        if (track === mic.getAudioTracks()[0]) track = undefined
         recorder.port.close()
         source.disconnect()
         recorder.disconnect()
@@ -117,7 +161,13 @@ export async function capture(uid: string): Promise<Input> {
   }
 }
 
-export async function play(samples: Float32Array, loop: boolean, position = 0): Promise<Playback> {
+export async function play(
+  route: Routing,
+  samples: Float32Array,
+  loop: boolean,
+  position = 0,
+): Promise<Playback> {
+  await selectRoute(route)
   const audio = await context()
   const source = audio.createBufferSource()
   const buffer = audio.createBuffer(1, samples.length, RATE)

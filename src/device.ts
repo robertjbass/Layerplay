@@ -1,4 +1,6 @@
-import { Platform } from 'react-native'
+import { Platform, type ViewProps } from 'react-native'
+import { requireNativeView, requireOptionalNativeModule } from 'expo'
+import type { Routing, CurrentRoute } from './routes'
 import {
   AudioModule,
   createAudioPlayer,
@@ -10,6 +12,31 @@ import {
 import { File, Paths } from 'expo-file-system'
 import { isAvailableAsync, shareAsync } from 'expo-sharing'
 import { RATE, readWav, wav, type Device, type Input, type Playback } from './audio'
+
+type Router = {
+  configure(input: string, output: string): Promise<void>
+  inputs(): Device[]
+  outputs(): Device[]
+  current(): CurrentRoute
+  openMic(uid: string): Promise<string>
+  micTime(uri: string): number
+  finishMic(uri: string): void
+  closeMic(uri: string): void
+  play(uri: string, uid: string, loop: boolean): Promise<void>
+  position(uri: string): number
+  stop(uri: string): void
+}
+const bridge = requireOptionalNativeModule<Router>('LayerplayRouting')
+const ios = Platform.OS === 'ios'
+export const canChooseInput = ios || !!bridge
+export const canChooseOutput = !!bridge
+export const RoutePicker = bridge && ios ? requireNativeView<ViewProps>('LayerplayRouting') : null
+export function currentRoute(): CurrentRoute {
+  return bridge?.current() ?? {}
+}
+export async function selectRoute(route: Routing) {
+  if (ios && bridge) await bridge.configure(route.input.uid, route.output.uid)
+}
 
 export async function voiceAvailable() {
   return false
@@ -57,12 +84,24 @@ async function iosRecorder() {
   }
 }
 
-export async function inputs(): Promise<Device[]> {
-  if (Platform.OS !== 'ios') return []
+export async function devices() {
   await permission()
+  if (bridge) {
+    if (ios) await bridge.configure('', '')
+    return {
+      inputs: bridge.inputs(),
+      outputs: ios
+        ? [
+            { uid: 'stereo', name: 'Bluetooth stereo' },
+            { uid: 'speaker', name: 'Phone speaker' },
+          ]
+        : bridge.outputs(),
+    }
+  }
+  if (!ios) return { inputs: [], outputs: [] }
   const rec = await iosRecorder()
   try {
-    return rec.getAvailableInputs()
+    return { inputs: rec.getAvailableInputs(), outputs: [] }
   } finally {
     const uri = rec.uri
     rec.release()
@@ -70,12 +109,14 @@ export async function inputs(): Promise<Device[]> {
   }
 }
 
-export async function capture(uid: string): Promise<Input> {
+export async function capture(route: Routing): Promise<Input> {
+  const uid = route.input.uid
   await permission()
   if (Platform.OS === 'ios') {
     const rec = await iosRecorder()
     try {
-      if (uid) rec.setInput(uid)
+      if (bridge) await selectRoute(route)
+      else if (uid) rec.setInput(uid)
       const device = await rec.getCurrentInput()
       rec.record()
       let closed = false
@@ -88,6 +129,7 @@ export async function capture(uid: string): Promise<Input> {
       }
       return {
         name: device.name,
+        currentDevice: bridge ? undefined : async () => rec.getCurrentInput(),
         time: () => rec.currentTime,
         close,
         async snapshot() {
@@ -101,8 +143,29 @@ export async function capture(uid: string): Promise<Input> {
         },
       }
     } catch (error) {
+      const uri = rec.uri
       rec.release()
+      discard(uri)
       throw error
+    }
+  }
+
+  if (bridge) {
+    const router = bridge
+    const uri = await router.openMic(uid)
+    const snapshot = async () => {
+      const bytes = await new File(uri).arrayBuffer()
+      return Float32Array.from(new Int16Array(bytes, 0, Math.floor(bytes.byteLength / 2)), (v) => v / 32768)
+    }
+    return {
+      name: currentRoute().input?.name || 'Android input',
+      close: () => router.closeMic(uri),
+      time: () => router.micTime(uri),
+      snapshot,
+      async finish() {
+        router.finishMic(uri)
+        return snapshot()
+      },
     }
   }
 
@@ -147,8 +210,14 @@ function write(samples: Float32Array, name: string) {
   return file
 }
 
-export async function play(samples: Float32Array, loop: boolean, position = 0): Promise<Playback> {
-  await configure()
+export async function play(
+  route: Routing,
+  samples: Float32Array,
+  loop: boolean,
+  position = 0,
+): Promise<Playback> {
+  if (bridge && ios) await selectRoute(route)
+  else await configure()
   // Rotate the rendered cycle to keep the playhead near its previous beat
   // when changing a mix. This avoids seeking a player that is still loading.
   if (position > 0) {
@@ -159,6 +228,22 @@ export async function play(samples: Float32Array, loop: boolean, position = 0): 
     samples = rotated
   }
   const file = write(samples, 'play-' + Date.now() + '-' + sequence++)
+  if (bridge && !ios) {
+    const router = bridge
+    try {
+      await router.play(file.uri, route.output.uid, loop)
+      return {
+        time: () => position + router.position(file.uri),
+        stop: () => {
+          router.stop(file.uri)
+          discard(file.uri)
+        },
+      }
+    } catch (error) {
+      discard(file.uri)
+      throw error
+    }
+  }
   const player = createAudioPlayer(file.uri, { keepAudioSessionActive: true, updateInterval: 100 })
   player.loop = loop
   player.play()

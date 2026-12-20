@@ -24,7 +24,17 @@ import {
   type Playback,
   type Track,
 } from './audio'
-import { capture, inputs, play, save, voiceAvailable } from './device'
+import {
+  capture,
+  devices as discover,
+  play,
+  save,
+  voiceAvailable,
+  currentRoute,
+  selectRoute,
+} from './device'
+import { calibrationClicks, beatSeconds, estimateOffset } from './calibration'
+import { mismatch, type Routing } from './routes'
 
 export const system = { name: 'System default', uid: '' }
 const initial = { phase: 'Ready', fraction: 0, beat: 0, elapsed: undefined as number | undefined }
@@ -42,8 +52,21 @@ export function useLooper() {
   const [history, previous] = useState<Track[]>()
   const [selected, select] = useState(0)
   const [reduce, setReduce] = useState(false)
-  const [offset, setOffset] = useState(0)
+  const [offsets, setOffsets] = useState<Record<string, number>>({})
+  const [sink, setSink] = useState(system)
+  const [sinks, setSinks] = useState<Device[]>([])
+  const [outputName, setOutputName] = useState('')
+  const [suggestion, suggest] = useState<ReturnType<typeof estimateOffset>>()
+  const [progress, setProgress] = useState('')
+  const [warning, warn] = useState('')
   const [device, choose] = useState(system)
+  const routing = { input: device, output: sink }
+  const key = JSON.stringify([device.uid, sink.uid])
+  const offset = offsets[key] ?? 0
+  function setOffset(value: number) {
+    setOffsets((old) => ({ ...old, [key]: value }))
+    suggest(undefined)
+  }
   const [devices, list] = useState<Device[]>([])
   const [route, label] = useState('')
   const [message, note] = useState('')
@@ -78,6 +101,7 @@ export function useLooper() {
   function stop() {
     release()
     setVoiceActive(false)
+    setProgress('')
     show(initial)
   }
   useEffect(() => {
@@ -89,6 +113,52 @@ export function useLooper() {
       release()
     }
   }, [])
+
+  const running = busy || playing
+  useEffect(() => {
+    if (!running) return
+    warn('')
+    let priorInput = '',
+      priorOutput = ''
+    let disposed = false
+    const check = async () => {
+      const mic = input.current
+      if (!mic && !output.current) return
+      const actual = currentRoute()
+      if (mic?.currentDevice) {
+        // Expo Go on iOS exposes the live input through the recorder.
+        try {
+          actual.input = await mic.currentDevice()
+        } catch {
+          if (!disposed && mic === input.current)
+            warn('Cannot verify the active microphone. Check your input.')
+          return
+        }
+        if (disposed || mic !== input.current) return
+      }
+      if (actual.input && input.current) label(actual.input.name)
+      if (actual.output) setOutputName(actual.output.name)
+      const changed =
+        (priorInput && actual.input && actual.input.name !== priorInput) ||
+        (priorOutput && actual.output && actual.output.name !== priorOutput)
+      if (actual.input && input.current) priorInput = actual.input.name
+      if (actual.output) priorOutput = actual.output.name
+      const issue =
+        mismatch(routing, actual) ||
+        (changed ? 'Audio device changed. Check your routing and recalibrate.' : '')
+      if (issue) {
+        suggest(undefined)
+        warn(issue)
+        if (clock.phase === 'Calibrating') stop()
+      }
+    }
+    check()
+    const timer = setInterval(check, 400)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+    }
+  }, [running, key, clock.phase === 'Calibrating'])
 
   function fail(error: unknown) {
     stop()
@@ -105,7 +175,12 @@ export function useLooper() {
     if (!next.some((t) => t.take) && metronome === 'Off') return
     show({ ...initial, phase: 'Playing' })
     try {
-      const player = await play(monitor(mix(next, reduction), bpm, bars, metronome), true, position)
+      const player = await play(
+        routing,
+        monitor(mix(next, reduction), bpm, bars, metronome),
+        true,
+        position,
+      )
       if (generation.current !== id) return player.stop()
       output.current = player
       const tick = () => {
@@ -159,7 +234,7 @@ export function useLooper() {
     show({ ...initial, phase: 'Connecting' })
     let base = tracks
     try {
-      let mic = await capture(device.uid)
+      let mic = await capture(routing)
       if (!active()) return mic.close()
       input.current = mic
       label(mic.name)
@@ -173,7 +248,7 @@ export function useLooper() {
         const bar = frames(bpm, 1) / RATE
         const clicks = mode === 'Audio' || (countIn && mode === 'Off')
         if (clicks) {
-          const player = await play(monitor(new Float32Array(), bpm, 1, 'Audio'), mode === 'Audio')
+          const player = await play(routing, monitor(new Float32Array(), bpm, 1, 'Audio'), mode === 'Audio')
           if (!active()) return player.stop()
           output.current = player
           const readyBy = performance.now() + 5000
@@ -232,7 +307,8 @@ export function useLooper() {
         if (!active()) return
         if (!pcm) pcm = await mic.finish()
         if (!active()) return
-        const take = captureRange(pcm, start, boundary, offset)
+        // Without a timing reference, shifting the first phrase can cut off the attack.
+        const take = captureRange(pcm, start, boundary, clicks ? offset : 0)
         base = tracks.slice()
         base[selected] = { ...empty(), take }
         previous(tracks)
@@ -242,7 +318,7 @@ export function useLooper() {
         else {
           mic.close()
           input.current = null
-          mic = await capture(device.uid)
+          mic = await capture(routing)
           if (!active()) return mic.close()
           input.current = mic
         }
@@ -258,7 +334,7 @@ export function useLooper() {
       setTracks(armedTracks)
       select(target)
       if (!output.current) {
-        const player = await play(monitor(mix(base, false), bpm, bars, mode), true)
+        const player = await play(routing, monitor(mix(base, false), bpm, bars, mode), true)
         if (!active()) return player.stop()
         output.current = player
       }
@@ -316,12 +392,12 @@ export function useLooper() {
     const active = () => generation.current === id
     show({ ...initial, phase: 'Connecting' })
     try {
-      const mic = await capture(device.uid)
+      const mic = await capture(routing)
       if (!active()) return mic.close()
       input.current = mic
       label(mic.name)
       const plan = guide(bpm, bars, mix(tracks, reduce), reduce, mode, countIn)
-      const player = await play(plan.samples, false)
+      const player = await play(routing, plan.samples, false)
       if (!active()) return player.stop()
       output.current = player
       const timeout = performance.now() + (plan.samples.length / RATE + 5) * 1000
@@ -447,14 +523,84 @@ export function useLooper() {
     if (playing) void listen(tracks, !reduce, true)
   }
   async function scan() {
+    stop()
     note('')
+    warn('')
+    suggest(undefined)
     search(true)
     try {
-      list(await inputs())
+      const available = await discover()
+      list(available.inputs)
+      setSinks(available.outputs)
+      const missingInput = device.uid && !available.inputs.some((d) => d.uid === device.uid)
+      const missingOutput = sink.uid && !available.outputs.some((d) => d.uid === sink.uid)
+      const next = { input: missingInput ? system : device, output: missingOutput ? system : sink }
+      await chooseRoute(next)
+      if (missingInput || missingOutput)
+        warn('Device disconnected. Check your new audio route before playing.')
     } catch (err) {
       fail(err)
     } finally {
       search(false)
+    }
+  }
+  async function chooseRoute(next: Routing) {
+    stop()
+    search(true)
+    suggest(undefined)
+    note('')
+    try {
+      await selectRoute(next)
+      choose(next.input)
+      setSink(next.output)
+      const actual = currentRoute()
+      label(actual.input?.name || '')
+      setOutputName(actual.output?.name || '')
+      warn(mismatch(next, actual))
+    } catch (error) {
+      fail(error)
+    } finally {
+      search(false)
+    }
+  }
+  async function calibrate() {
+    stop()
+    note('')
+    warn('')
+    suggest(undefined)
+    const id = generation.current
+    const active = () => id === generation.current
+    setProgress('Connecting…')
+    show({ ...initial, phase: 'Calibrating' })
+    try {
+      const mic = await capture(routing)
+      if (!active()) return mic.close()
+      input.current = mic
+      label(mic.name)
+      const player = await play(routing, calibrationClicks(), false)
+      if (!active()) return player.stop()
+      output.current = player
+      const leads: number[] = []
+      const deadline = performance.now() + 16000
+      while (active()) {
+        const t = player.time()
+        if (t >= beatSeconds * 12) break
+        if (performance.now() > deadline) throw new Error('Click playback stalled. Check your output.')
+        if (t > 0.25 && t < beatSeconds * 4 && mic.time() > 0) leads.push(mic.time() - t)
+        const beat = Math.floor(t / beatSeconds)
+        setProgress(beat < 4 ? 'Listen · ' + (beat + 1) + ' / 4' : 'Play · ' + (beat - 3) + ' / 8')
+        await new Promise((resolve) => setTimeout(resolve, 24))
+      }
+      if (!active()) return
+      const pcm = await mic.finish()
+      if (!active()) return
+      if (!leads.length) throw new Error('Could not align the microphone and click. Try again.')
+      leads.sort((a, b) => a - b)
+      const result = estimateOffset(pcm, leads[Math.floor(leads.length / 2)])
+      stop()
+      suggest(result)
+    } catch (error) {
+      if (active()) fail(error)
     }
   }
   async function download() {
@@ -539,10 +685,15 @@ export function useLooper() {
     changeTempo,
     changeLength,
     setOffset,
-    choose: (d: Device) => {
-      choose(d)
-      label('')
-    },
+    choose: (d: Device) => chooseRoute({ ...routing, input: d }),
+    chooseSink: (d: Device) => chooseRoute({ ...routing, output: d }),
+    sink,
+    sinks,
+    outputName,
+    warning,
+    suggestion,
+    progress,
+    calibrate,
     note,
   }
 }

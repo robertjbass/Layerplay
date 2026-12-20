@@ -1,0 +1,197 @@
+package app.layerplay.routes
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.*
+import android.net.Uri
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import kotlin.concurrent.thread
+
+private const val RATE = 48000
+
+private fun AudioDeviceInfo.describe(): Map<String, String> {
+  val name = when (type) {
+    AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone microphone"
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
+    else -> productName.toString()
+  }
+  return mapOf("uid" to id.toString(), "name" to name)
+}
+
+// Expo's Android player and recorder don't expose AudioRouting. Own the two
+// streams in the installed app so each can request a different device.
+class LayerplayRoutingModule : Module() {
+  private val context get() = requireNotNull(appContext.reactContext)
+  private val manager get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+  private var mic: Capture? = null
+  private var player: AudioTrack? = null
+  private var playingUri = ""
+
+  private fun devices(input: Boolean) =
+    manager.getDevices(if (input) AudioManager.GET_DEVICES_INPUTS else AudioManager.GET_DEVICES_OUTPUTS)
+      .filter { it.type in setOf(
+        AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL
+      ) }
+
+  private fun select(stream: AudioRouting, input: Boolean, uid: String) {
+    if (uid.isEmpty()) return
+    val device = devices(input).firstOrNull { it.id.toString() == uid }
+      ?: error("Device disconnected. Find audio devices again.")
+    check(stream.setPreferredDevice(device)) { "Device selection was declined by Android." }
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("LayerplayRouting")
+    Function("inputs") { devices(true).map { it.describe() } }
+    Function("outputs") { devices(false).map { it.describe() } }
+    Function("current") {
+      synchronized(this@LayerplayRoutingModule) {
+        val active = mutableMapOf<String, Map<String,String>>()
+        mic?.record?.routedDevice?.let { active["input"] = it.describe() }
+        player?.routedDevice?.let { active["output"] = it.describe() }
+        active
+      }
+    }
+
+    AsyncFunction("openMic") { uid: String -> startCapture(uid) }
+    Function("micTime") { uri: String ->
+      mic?.takeIf { it.uri == uri }?.seconds() ?: 0.0
+    }
+    Function("finishMic") { uri: String ->
+      mic?.takeIf { it.uri == uri }?.finish()
+      Unit
+    }
+    Function("closeMic") { uri: String -> closeCapture(uri) }
+    AsyncFunction("play") { uri: String, uid: String, loop: Boolean -> startPlayer(uri, uid, loop) }
+    Function("position") { uri: String ->
+      if (uri == playingUri) (player?.playbackHeadPosition ?: 0).toDouble() / RATE else 0.0
+    }
+    Function("stop") { uri: String -> stopPlayer(uri) }
+    OnDestroy {
+      closeCapture(mic?.uri)
+      stopPlayer(playingUri)
+    }
+  }
+
+  @Synchronized
+  @SuppressLint("MissingPermission") // JS requests RECORD_AUDIO before opening a stream.
+  private fun startCapture(uid: String): String {
+    closeCapture(mic?.uri)
+    val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    check(min > 0) { "The microphone cannot record at 48 kHz." }
+    val file = File.createTempFile("layerplay-", ".pcm", context.cacheDir)
+    try {
+      val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 8192))
+      try {
+        select(record, true, uid)
+        record.startRecording()
+        check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone unavailable." }
+        val capture = Capture(record, file)
+        mic = capture
+        return capture.uri
+      } catch (error: Throwable) {
+        record.release()
+        throw error
+      }
+    } catch (error: Throwable) {
+      file.delete()
+      throw error
+    }
+  }
+
+  @Synchronized
+  private fun closeCapture(uri: String?) {
+    val capture = mic ?: return
+    if (capture.uri != uri) return
+    mic = null
+    capture.close()
+  }
+
+  @Synchronized
+  private fun startPlayer(uri: String, uid: String, loop: Boolean) {
+    stopPlayer(playingUri)
+    // Input is always the mono PCM16 WAV from Layerplay's own encoder.
+    val bytes = File(requireNotNull(Uri.parse(uri).path)).readBytes()
+    val size = bytes.size - 44
+    val track = AudioTrack.Builder()
+      .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+      .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+      .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(size).build()
+    try {
+      select(track, false, uid)
+      check(track.write(bytes, 44, size) == size) { "Unable to load loop." }
+      if (loop) check(track.setLoopPoints(0, size / 2, -1) == AudioTrack.SUCCESS) { "Unable to loop playback." }
+      track.play()
+      player = track
+      playingUri = uri
+    } catch (error: Throwable) {
+      track.release()
+      throw error
+    }
+  }
+
+  @Synchronized
+  private fun stopPlayer(uri: String) {
+    if (uri != playingUri) return
+    player?.release()
+    player = null
+    playingUri = ""
+  }
+}
+
+private class Capture(val record: AudioRecord, private val file: File) {
+  val uri = Uri.fromFile(file).toString()
+  @Volatile private var running = true
+  @Volatile private var bytes = 0L
+  @Volatile private var failure: Throwable? = null
+  private val writer = thread(name = "Layerplay capture") {
+    try {
+      file.outputStream().use { out ->
+        val block = ByteArray(960)
+        while (running) {
+          val n = record.read(block, 0, block.size)
+          if (n > 0) {
+            out.write(block, 0, n)
+            bytes += n
+          } else if (running) error("Microphone disconnected.")
+        }
+      }
+    } catch (error: Throwable) {
+      if (running) failure = error
+    }
+  }
+
+  fun seconds(): Double {
+    failure?.let { throw it }
+    return bytes.toDouble() / (RATE * 2)
+  }
+
+  private fun stop() {
+    if (!running) return
+    running = false
+    runCatching { record.stop() }
+    writer.join(1000)
+  }
+
+  fun finish() {
+    stop()
+    failure?.let { throw it }
+    check(!writer.isAlive) { "Microphone did not finish." }
+  }
+
+  fun close() {
+    stop()
+    record.release()
+    file.delete()
+  }
+}

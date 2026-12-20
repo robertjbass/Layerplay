@@ -37,6 +37,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react-native'
+import { canChooseOutput, canChooseInput, RoutePicker } from './src/device'
 import { TrimEditor } from './src/TrimEditor'
 import { system, useLooper } from './src/useLooper'
 import { type Track } from './src/audio'
@@ -312,6 +313,140 @@ function Step({
   )
 }
 
+function AudioSetup({ l }: { l: Looper }) {
+  const measuring = !!l.progress
+  const lock = measuring || l.searching
+  return (
+    <>
+      {canChooseInput && (
+        <Btn
+          label="Find inputs"
+          style={[s.settings, s.between, { paddingHorizontal: 14 }]}
+          disabled={lock}
+          action={l.scan}
+        >
+          <Text style={s.main}>{l.searching ? 'Checking…' : 'Find audio devices'}</Text>
+          <AudioLines size={20} color={accent} />
+        </Btn>
+      )}
+      {(['input', 'output'] as const).map((side) => {
+        const mic = side === 'input'
+        const choices = mic ? l.devices : l.sinks
+        const selected = mic ? l.device : l.sink
+        const active = mic ? l.route : l.outputName
+        return (
+          <View key={side} style={{ gap: 6 }}>
+            <Text style={s.eyebrow}>{mic ? 'RECORD FROM' : 'PLAY THROUGH'}</Text>
+            {[system, ...choices].map((d) => (
+              <Btn
+                key={d.uid}
+                label={(mic ? 'Record from ' : 'Play through ') + d.name}
+                action={() => (mic ? l.choose(d) : l.chooseSink(d))}
+                disabled={lock || !(mic ? canChooseInput : canChooseOutput)}
+                style={[
+                  s.settings,
+                  s.between,
+                  { minHeight: 44, paddingHorizontal: 12 },
+                  selected.uid === d.uid && { borderColor: '#a95036' },
+                ]}
+              >
+                <Text style={[s.main, { flex: 1 }]}>{d.name}</Text>
+                {selected.uid === d.uid && <Check size={18} color={accent} />}
+              </Btn>
+            ))}
+            {!!active && <Text style={s.caption}>Last detected · {active}</Text>}
+          </View>
+        )
+      })}
+      {RoutePicker && !measuring && (
+        <View style={s.between}>
+          <Text style={[s.body, { flex: 1 }]}>
+            For earbuds, select Bluetooth stereo and choose them here.
+          </Text>
+          <RoutePicker style={{ width: 48, height: 48 }} />
+        </View>
+      )}
+      {!canChooseOutput && (
+        <Text style={s.body}>
+          {Platform.OS === 'web'
+            ? 'Choose playback in your system settings. This browser uses the default output.'
+            : 'Choose playback in your phone settings. Expo Go can’t separate Bluetooth playback from the headset mic reliably.'}
+        </Text>
+      )}
+      {!!l.warning && (
+        <Text accessibilityRole="alert" style={s.error}>
+          {l.warning}
+        </Text>
+      )}
+      <View style={s.between}>
+        <Text style={s.eyebrow}>RECORDING OFFSET</Text>
+        <Btn
+          label="Reset offset"
+          disabled={lock || !l.offset}
+          action={() => l.setOffset(0)}
+          style={{ minHeight: 36 }}
+        >
+          <Text style={s.caption}>Reset</Text>
+        </Btn>
+      </View>
+      <View style={[s.settings, s.center]}>
+        <Step
+          value={l.offset}
+          unit="ms"
+          min={-100}
+          max={500}
+          step={5}
+          action={l.setOffset}
+          disabled={lock}
+        />
+      </View>
+      <Text style={s.body}>
+        Increase if new takes sound late. This adjusts future takes for this setup until you reload.
+        Bluetooth playback can still lag.
+      </Text>
+      <View style={[s.settings, { padding: 14, paddingHorizontal: 14, gap: 12 }]}>
+        <Text style={s.main}>Calibrate with your instrument</Text>
+        <Text style={s.body}>
+          Listen for 4 clicks. Play one short, muted note on each of the next 8 clicks. Follow the sound.
+          Headphones work best.
+        </Text>
+        {measuring && (
+          <Text style={[s.main, { fontSize: 24, textAlign: 'center', color: accent }]}>{l.progress}</Text>
+        )}
+        {l.suggestion && (
+          <>
+            <Text style={s.body}>
+              {l.suggestion.count} of 8 notes matched. This estimate includes your playing timing.
+            </Text>
+            <Btn
+              label="Apply suggested offset"
+              style={[s.settings, { backgroundColor: accent }]}
+              action={() => l.setOffset(l.suggestion!.ms)}
+            >
+              <Text style={[s.main, { color: ink }]}>Apply {l.suggestion.ms} ms</Text>
+            </Btn>
+          </>
+        )}
+        {!!l.message && (
+          <Text accessibilityRole="alert" style={s.error}>
+            {l.message}
+          </Text>
+        )}
+        <Btn
+          label={measuring ? 'Cancel calibration' : 'Start calibration'}
+          style={[s.settings, !measuring && !l.suggestion && { backgroundColor: accent }]}
+          action={measuring ? l.stop : l.calibrate}
+          disabled={l.searching}
+        >
+          <Text style={[s.main, { color: measuring || l.suggestion ? white : ink }]}>
+            {measuring ? 'Cancel calibration' : l.suggestion ? 'Try again' : 'Start calibration'}
+          </Text>
+        </Btn>
+      </View>
+    </>
+  )
+}
+
 function Studio() {
   const l = useLooper()
   const { width, height } = useWindowDimensions()
@@ -348,7 +483,7 @@ function Studio() {
   const record = () =>
     l.busy ? l.stop() : l.freeform ? l.runFreeform() : current.take ? open('retake') : l.record()
   const dismiss = () => {
-    if (panel === 'trim') l.stop()
+    if (panel === 'trim' || l.progress) l.stop()
     open(null)
   }
   const trim = (index: number) => {
@@ -786,6 +921,11 @@ function Studio() {
                 )}
               </View>
             </View>
+            {!!l.warning && !panel && (
+              <Text accessibilityRole="alert" style={s.error}>
+                {l.warning}
+              </Text>
+            )}
             {!!l.message && !panel && (
               <Text accessibilityRole="alert" style={s.error}>
                 {l.message}
@@ -801,7 +941,7 @@ function Studio() {
             >
               <Mic size={15} color={dim} />
               <Text numberOfLines={1} style={[s.caption, { flexShrink: 1 }]}>
-                {l.device.uid ? l.device.name : l.route || 'Default input'}
+                {l.route || (l.device.uid ? l.device.name : 'Default input')}
               </Text>
               <ChevronRight size={14} color={dim} />
             </Btn>
@@ -850,28 +990,7 @@ function Studio() {
                 />
               ) : panel === 'settings' ? (
                 <>
-                  <Text style={s.eyebrow}>RECORDING INPUT</Text>
-                  {[system, ...l.devices].map((d) => (
-                    <Btn
-                      label={'Use ' + d.name}
-                      action={() => l.choose(d)}
-                      key={d.uid}
-                      style={[s.between, { minHeight: 38 }]}
-                    >
-                      <Text style={[s.main, { flex: 1 }]}>{d.name}</Text>
-                      {d.uid === l.device.uid && <Check color={accent} size={20} />}
-                    </Btn>
-                  ))}
-                  {Platform.OS !== 'android' && (
-                    <Btn label="Find inputs" style={s.settings} disabled={l.searching} action={l.scan}>
-                      <Text style={s.main}>{l.searching ? 'Checking…' : 'Find connected inputs'}</Text>
-                    </Btn>
-                  )}
-                  <Text style={s.body}>
-                    {Platform.OS === 'android'
-                      ? 'Android chooses the recording source. Connect a USB interface before recording. Bluetooth mic selection is unavailable here.'
-                      : 'Connect your USB interface or pair a Bluetooth microphone, then check for inputs. Wireless audio can add delay.'}
-                  </Text>
+                  <AudioSetup l={l} />
                   <Text style={s.eyebrow}>HANDS-FREE STOP</Text>
                   {Platform.OS === 'web' ? (
                     <>
@@ -897,12 +1016,6 @@ function Studio() {
                       “Tap Finish” during a take. Microphone sharing varies by device.
                     </Text>
                   )}
-                  {!!l.message && <Text style={s.error}>{l.message}</Text>}
-                  <Text style={s.eyebrow}>RECORDING OFFSET</Text>
-                  <Step value={l.offset} unit="ms" min={-100} max={300} step={10} action={l.setOffset} />
-                  <Text style={s.body}>
-                    Increase if new takes sound late. Changes apply to future recordings.
-                  </Text>
                   <Text style={s.body}>
                     Visual mode lights the beats silently. Audio mode plays a click. Count-in adds four
                     beats before recording, even with the metronome off. With bleed reduction, stay quiet
