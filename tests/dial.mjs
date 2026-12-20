@@ -41,7 +41,11 @@ try {
   await tap('Decrease BPM')
   assert.equal(await page.evaluate(() => window.opens), 0)
   await tap('Close')
-  await btn('Loop setup').getByText('Visual', { exact: true }).waitFor()
+  await tap('Metronome Visual, switch to Audio')
+  await tap('Metronome Audio, switch to Off')
+  assert.equal(await btn('Play loop').isDisabled(), true)
+  await tap('Metronome Off, switch to Visual')
+  await btn('Turn count-in off').waitFor()
   assert.equal(await btn('Play loop').isDisabled(), false)
   await page.evaluate(() => {
     window.guide = null
@@ -52,6 +56,7 @@ try {
   await count.waitFor()
   assert.deepEqual(await page.evaluate(() => window.guide), { loop: false, duration: 2.5, signal: true })
   await btn('Finish').waitFor()
+  assert.equal(await btn('Metronome Visual, switch to Audio').isDisabled(), true)
   const rect = await btn('Finish').boundingBox()
   const points = []
   for (let n = 1; n <= 4; n++) {
@@ -112,6 +117,10 @@ try {
   await page.waitForFunction(() => window.resumePosition > 0.3)
   await tap('Mute track 1')
   await page.waitForFunction(() => window.signal === false)
+  await tap('Metronome Audio, switch to Off')
+  await tap('Metronome Off, switch to Visual')
+  await tap('Metronome Visual, switch to Audio')
+  assert.equal(await page.evaluate(() => window.signal), false)
   await tap('Pause loop')
   await tap('Stop loop')
   await tap('Play loop')

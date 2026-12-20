@@ -54,6 +54,7 @@ const accent = '#ff7147',
 const colors = [accent, '#6ed7b2', '#b49afa', '#edc062']
 // Only local previews with an explicit label show a build marker.
 const previewLabel = process.env.EXPO_PUBLIC_LAYERPLAY_PREVIEW
+const nextMetronome = { Off: 'Visual', Visual: 'Audio', Audio: 'Off' } as const
 const bold = 'SpaceGrotesk_700Bold',
   med = 'SpaceGrotesk_500Medium'
 function KeepRecordingAwake() {
@@ -1163,24 +1164,30 @@ function Studio() {
           <View style={{ flex: 1, paddingVertical: desktop ? 28 : 6 }}>
             <View style={[{ flex: 1 }, desktop && s.row, desktop && { gap: width > 1000 ? 58 : 24 }]}>
               <View style={[desktop && { flex: 1 }, { gap: desktop ? 14 : small ? 5 : 8 }]}>
-                <Btn
-                  label="Loop setup"
-                  disabled={l.busy}
-                  action={() => open('setup')}
-                  style={[s.between, s.settings, { paddingHorizontal: small ? 10 : 16 }]}
-                >
-                  <Text style={[s.main, { fontSize: width < 360 ? 14 : 16 }]}>
-                    {l.freeform ? 'Freeform' : 'Preset'}
-                  </Text>
-                  <View style={s.divider} />
-                  <Text style={s.body}>{l.bpm} BPM</Text>
-                  <View style={s.divider} />
-                  <View style={[s.row, { gap: 5 }]}>
+                <View style={[s.row, { gap: 8 }]}>
+                  <Btn
+                    label="Loop setup"
+                    disabled={l.busy}
+                    action={() => open('setup')}
+                    style={[s.between, s.settings, { flex: 1, paddingHorizontal: width < 360 ? 8 : 14 }]}
+                  >
+                    <Text style={[s.main, { fontSize: width < 360 ? 14 : 16 }]}>
+                      {l.freeform ? 'Freeform' : 'Preset'}
+                    </Text>
+                    <View style={s.divider} />
+                    <Text style={[s.body, { fontSize: width < 360 ? 13 : 15 }]}>{l.bpm} BPM</Text>
+                    <ChevronDown color={dim} size={18} />
+                  </Btn>
+                  <Btn
+                    label={'Metronome ' + l.mode + ', switch to ' + nextMetronome[l.mode]}
+                    disabled={l.busy}
+                    action={() => l.changeMode(nextMetronome[l.mode])}
+                    style={[s.settings, s.row, { width: width < 360 ? 90 : 108, gap: 6 }]}
+                  >
                     <Metronome size={17} color={l.mode === 'Off' ? dim : accent} />
-                    <Text style={s.body}>{l.mode}</Text>
-                  </View>
-                  <ChevronDown color={dim} size={18} />
-                </Btn>
+                    <Text style={[s.body, { color: l.mode === 'Off' ? dim : white }]}>{l.mode}</Text>
+                  </Btn>
+                </View>
                 <View style={[s.center, { height: 34 }]}>
                   {l.guiding ? (
                     <View style={[s.row, { gap: 6 }]}>
