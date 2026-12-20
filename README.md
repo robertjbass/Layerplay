@@ -72,6 +72,8 @@ Once you have a phrase, tap the [green button above the dial](docs/layering-prev
 
 A manually triggered count-in runs once. **Finish** keeps the partial pass and goes back to playback. **Cancel** drops the current partial pass. Completed passes save as you go. **Undo** after an overdub removes the grouped overdub. A new-track pass can be muted or undone separately. In Preset, use **Add track** to arm a new layer. Explicitly replacing an existing take still records once.
 
+With a count-in on the first Freeform take, a positive recording offset now moves the start while keeping Finish at the tap. Without a manual offset, Layerplay looks for a distinct first note after a short quiet lead (30–350 ms, less than a beat). It only adjusts automatically if the first note and Finish agree within 35 ms on a whole number of beats. This can mistake a deliberate short rest for latency. **Trim → Full loop** restores the original. For an existing take with a clear short gap, try **Trim → Start at first note → Hear join** before applying. If the guitar keeps landing late, calibrate with the same headphones.
+
 Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass. Trim opens from track details and starts in Fine mode.
 
 Freeform is limited by available memory and recording storage. It is intended for short musical phrases. When the platform makes live PCM available, Layer immediately keeps the microphone running through the handoff. If a device requires a finalized WAV, the capture restarts for the new layer, which may introduce a gap. The browser tests verify both transitions with synthetic input. Check timing on the intended phone before using it live.

@@ -1,4 +1,4 @@
-import { RATE, frames, type Region } from './audio.ts'
+import { RATE, captureRange, empty, frames, trimLoop, type Region, type Take } from './audio.ts'
 
 export type Snap = 'Fine' | 'Beat' | 'Note'
 export type Edge = 'from' | 'to'
@@ -40,6 +40,55 @@ export function noteStarts(pcm: Float32Array) {
     envelope = Math.max(envelope * 0.92, p)
   }
   return hits
+}
+
+// A delayed count-in can leave a short quiet lead before the first strum.
+// Require a distinct attack with a sustained body, not a click or room noise.
+export function firstNoteStart(raw: Float32Array, bpm: number) {
+  const limit = Math.round(RATE * Math.min(0.35, (0.8 * 60) / bpm))
+  const head = raw.subarray(0, limit + Math.round(RATE * 0.08))
+  const at = noteStarts(head)[0]
+  if (at === undefined || at < RATE * 0.03 || at > limit || at + RATE * 0.1 > raw.length) return
+  function rms(from: number, to: number) {
+    let energy = 0
+    for (let i = from; i < to; i++) energy += head[i] ** 2
+    return Math.sqrt(energy / (to - from))
+  }
+  const from = at - Math.round(RATE * 0.003)
+  const floor = rms(0, from)
+  if (rms(at + RATE * 0.01, at + RATE * 0.05) < Math.max(0.002, floor * 5)) return
+  return from
+}
+
+// Counted Freeform only. Finish is already a mic timestamp taken when the
+// musician taps. Shifting it again by the output delay records extra tail.
+export function countedTake(
+  pcm: Float32Array,
+  start: number,
+  finish: number,
+  bpm: number,
+  offsetMs: number,
+): Take {
+  if (offsetMs < 0) return captureRange(pcm, start + offsetMs / 1000, finish, 0)
+  const source = captureRange(pcm, start, finish, 0)
+  const total = source.raw.length
+  let from = Math.round((offsetMs * RATE) / 1000)
+  let to = total
+  if (from === 0) {
+    // A rest alone isn't evidence of latency. Only auto-align when removing
+    // the quiet lead also brings Finish close to a whole number of beats.
+    const onset = firstNoteStart(source.raw, bpm)
+    if (onset === undefined) return source
+    const beat = (60 * RATE) / bpm
+    const beats = Math.round((total - onset) / beat)
+    const duration = Math.round(beats * beat)
+    const overrun = total - duration
+    if (beats < 1 || overrun < RATE * 0.025 || Math.abs(overrun - onset) > RATE * 0.035) return source
+    from = onset
+    to = Math.min(total, from + duration)
+  }
+  if (to - from < RATE * 0.1) return source
+  return trimLoop([{ ...empty(), take: source }], { from, to })[0].take!
 }
 
 export function windowAt(total: number, zoom: number, focus: number, anchor = 0.5): Region {
