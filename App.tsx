@@ -1,5 +1,6 @@
 import React, { memo, useMemo, useState, useRef } from 'react'
 import {
+  AccessibilityInfo,
   Modal,
   Platform,
   Pressable,
@@ -109,8 +110,84 @@ const Dial = memo(function Dial({ beats }: { beats: number }) {
   )
 })
 
+// The dial and the label use one audio position. No visual timer can drift
+// away from the click or keep pulsing after the player has stopped.
+function DialCount({
+  fraction,
+  bpm,
+  size,
+  color,
+}: {
+  fraction: number
+  bpm: number
+  size: number
+  color: string
+}) {
+  const [reduced, setReduced] = useState(false)
+  React.useEffect(() => {
+    let live = true
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (live) setReduced(value)
+    })
+    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced)
+    return () => {
+      live = false
+      listener?.remove()
+    }
+  }, [])
+  const position = fraction * 4
+  const index = Math.floor(position)
+  const elapsed = ((position - index) * 60000) / bpm
+  const duration = Math.min(335, (0.82 * 60000) / bpm)
+  if (index > 3 || (!reduced && elapsed >= duration)) return null
+  const opacity = reduced
+    ? 0.82
+    : Math.min(1, 0.45 + elapsed / 65, (duration - elapsed) / (duration * 0.57))
+  const scale = reduced ? 1 : 0.92 + 0.08 * Math.min(1, elapsed / 60)
+  const diameter = size * 0.112
+  const radius = size * 0.361
+  const origin = (size - diameter) / 2
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID="dial-count"
+      style={[
+        s.center,
+        {
+          position: 'absolute',
+          left: origin + [0, 1, 0, -1][index] * radius,
+          top: origin + [-1, 0, 1, 0][index] * radius,
+          width: diameter,
+          height: diameter,
+          borderRadius: diameter / 2,
+          backgroundColor: '#151619',
+          opacity,
+          transform: [{ scale }],
+        },
+      ]}
+    >
+      <Text
+        allowFontScaling={false}
+        style={{
+          fontFamily: bold,
+          color,
+          fontSize: size * 0.084,
+          lineHeight: diameter,
+          textAlign: 'center',
+          includeFontPadding: false,
+        }}
+      >
+        {index + 1}
+      </Text>
+    </View>
+  )
+}
+
 function Turntable({ l, size, record }: { l: Looper; size: number; record(): void }) {
   const { phase, fraction, beat } = l.clock
+  const dialBeats = phase === 'Count in' ? 4 : l.beats
   const color = colors[l.selected % colors.length]
   const recording = phase === 'Recording' || phase === 'Layering'
   const label = recording
@@ -135,7 +212,7 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
       </Btn>
       <View style={[s.center, { width: size, height: size }]}>
         <View style={StyleSheet.absoluteFill}>
-          <Dial beats={l.beats} />
+          <Dial beats={dialBeats} />
         </View>
         <Svg viewBox="0 0 300 300" width="100%" height="100%" style={StyleSheet.absoluteFill}>
           <G rotation={-90} origin="150,150">
@@ -160,6 +237,9 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
             origin="150,150"
           />
         </Svg>
+        {dialBeats === 4 && beat > 0 && (recording || phase === 'Count in' || l.playing) && (
+          <DialCount fraction={fraction} bpm={l.bpm} size={size} color={color} />
+        )}
         <Btn
           action={recording ? l.finish : record}
           label={
@@ -485,9 +565,25 @@ function LoopSetup({ l }: { l: Looper }) {
             step={1}
             unit="BPM"
             action={l.changeTempo}
-            disabled={locked}
+            disabled={locked && !l.previewingTempo}
           />
         </View>
+        {!l.filled && !l.playing && (
+          <Btn
+            label={l.previewingTempo ? 'Stop tempo preview' : 'Preview tempo'}
+            action={l.previewingTempo ? l.stop : l.previewTempo}
+            style={[s.row, { gap: 8, minHeight: 44, borderRadius: 11, backgroundColor: '#303135' }]}
+          >
+            {l.previewingTempo ? (
+              <Square size={14} color={accent} fill={accent} />
+            ) : (
+              <Play size={15} color={accent} fill={accent} />
+            )}
+            <Text style={[s.main, { fontSize: 14 }]}>
+              {l.previewingTempo ? 'Stop preview' : 'Preview tempo'}
+            </Text>
+          </Btn>
+        )}
         {!l.freeform && (
           <View style={[s.row, { gap: 6, justifyContent: 'center' }]}>
             {[1, 2, 4].map((n) => (
@@ -560,7 +656,7 @@ function LoopSetup({ l }: { l: Looper }) {
         </Btn>
         <Text style={s.caption}>{l.countIn ? 'On' : 'Off'}</Text>
       </View>
-      {locked && (
+      {locked && !l.previewingTempo && (
         <Text style={s.caption}>
           {l.filled
             ? 'Clear the loop to change mode, tempo or length.'
@@ -874,7 +970,7 @@ function Studio() {
     l.busy ? l.stop() : l.freeform ? l.runFreeform() : current.take ? open('retake') : l.record()
   const dismiss = () => {
     if (panel === 'library' || panel === 'welcome') return l.library.close()
-    if (panel === 'trim' || l.progress) l.stop()
+    if (panel === 'trim' || l.progress || l.previewingTempo) l.stop()
     open(null)
   }
   const trim = (index: number) => {

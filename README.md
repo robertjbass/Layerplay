@@ -29,6 +29,12 @@ Finish a take to save it automatically. [The folder button](docs/library-preview
 
 Each loop has a version 1 JSON manifest that points to immutable 48 kHz mono Float32 PCM files. The phone uses the app's documents directory. The web version stores equivalent records in IndexedDB. A save writes new audio first, publishes a new manifest, then retires the previous manifest and unused audio. The library loads only metadata until a loop opens. Trim and mixer edits reuse existing recordings. Duplicates have their own audio. One minute uses about 11.5 MB per track before any additional cleaned copy.
 
+### Find the beat
+
+Before recording, open **Loop setup → Preview tempo** to hear four clicks. Changing BPM during the preview restarts it at the new tempo. Closing setup stops the preview. Your recording metronome setting stays unchanged.
+
+During count-in and your first Freeform take the pointer covers one bar per turn. [A small number](docs/beat-preview.png) appears inside each tick as it passes, starting with 1 at the top, 2 on the right, 3 at the bottom and 4 on the left. This works with the metronome off. Reduced motion keeps the active number steady. After the first take a turn represents the entire loop. The four beat numbers only appear when a turn equals four beats.
+
 ### Freeform performance
 
 Before recording, use **Loop setup** to change the transition, metronome and optional four-beat count-in. The first phrase runs until **Finish**, even if the metronome goes around many times. The elapsed time sets the loop without rounding to beats. Use **Clear all** after exporting to change modes.

@@ -89,8 +89,9 @@ export function useLooper() {
   const input = useRef<Input | null>(null)
   const filled = tracks.some((t) => t.take)
   const playing = clock.phase === 'Playing'
+  const previewingTempo = clock.phase === 'Tempo preview'
   const busy = !playing && clock.phase !== 'Ready'
-  const fullLength = sourceLength(tracks, frames(bpm, bars))
+  const fullLength = sourceLength(tracks, frames(bpm, freeform ? 1 : bars))
   const region = loopRegion(tracks, fullLength)
   const cycle = (region.to - region.from) / RATE
   const beats = freeform && !filled ? 4 : beatSpan(region.to - region.from, bpm, bars)
@@ -212,6 +213,7 @@ export function useLooper() {
     startAt = 0,
   ) {
     const range = loopRegion(next, fullLength)
+    const rehearsalBars = freeform && !next.some((t) => t.take) ? 1 : bars
     const seconds = (range.to - range.from) / RATE
     const beatCount = beatSpan(range.to - range.from, bpm, bars)
     const position = preserve && output.current ? output.current.time() % seconds : startAt
@@ -222,7 +224,7 @@ export function useLooper() {
     try {
       const player = await play(
         routing,
-        monitor(mix(next, reduction), bpm, bars, metronome),
+        monitor(mix(next, reduction), bpm, rehearsalBars, metronome),
         true,
         position,
       )
@@ -670,8 +672,33 @@ export function useLooper() {
       share(false)
     }
   }
+  // Audition one bar without changing the session metronome or opening the mic.
+  async function previewTempo(value = bpm) {
+    stop()
+    const id = generation.current
+    show({ ...initial, phase: 'Tempo preview' })
+    try {
+      const clicks = monitor(new Float32Array(), value, 1, 'Audio')
+      const player = await play(routing, clicks, false)
+      if (generation.current !== id) return player.stop()
+      output.current = player
+      const deadline = performance.now() + 5000
+      while (generation.current === id && player.time() <= 0) {
+        if (performance.now() > deadline) throw new Error('Tempo preview stalled. Check your output.')
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      if (generation.current !== id) return
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, clicks.length / RATE - player.time()) * 1000),
+      )
+      if (generation.current === id) stop()
+    } catch (error) {
+      if (generation.current === id) fail(error)
+    }
+  }
   function changeTempo(next: number) {
-    if (!filled && !busy && !playing) {
+    if (!filled && (!busy || previewingTempo) && !playing) {
+      if (previewingTempo) void previewTempo(next)
       previous(undefined)
       tempo(next)
     }
@@ -740,6 +767,8 @@ export function useLooper() {
     scan,
     download,
     changeTempo,
+    previewTempo: () => previewTempo(),
+    previewingTempo,
     changeLength,
     setOffset,
     choose: (d: Device) => chooseRoute({ ...routing, input: d }),
