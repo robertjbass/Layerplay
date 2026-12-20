@@ -223,3 +223,47 @@ test('freeform keeps exact non-grid length and places layers relative to the pla
   assert.equal(layered.source.raw[400 + r.from], raw[900])
   assert.ok(take.raw[900] > 0.5)
 })
+
+test('the input trace follows actual peaks, handles PCM16 and returns to silence', async () => {
+  const { peakMeter } = await import('../src/audio.ts')
+  const meter = peakMeter()
+  assert.equal(meter.level(), 0)
+  meter.feed(Int16Array.of(0, -16384, 20))
+  meter.feed(Int16Array.of(0, 30))
+  assert.equal(meter.level(), 0.5)
+  meter.feed(Float32Array.of(-0.75, 0.3))
+  assert.equal(meter.level(), 0.75)
+  meter.feed(new Float32Array(480))
+  assert.equal(meter.level(), 0)
+})
+
+test('a 30.21 second take wraps its last 210 ms under the opening of exactly twelve bars', async () => {
+  const { trimLoop, loopRegion, placeTake } = await import('../src/audio.ts')
+  const { smoothBar } = await import('../src/trim.ts')
+  const end = RATE * 30,
+    full = end + 10080
+  const original = { from: 0, to: full }
+  const smooth = smoothBar(original, 96)
+  assert.deepEqual(smooth, { from: 0, to: end, overlap: 10080 })
+  const raw = new Float32Array(full)
+  raw.fill(0.25, 0, 12000)
+  raw.fill(0.5, end - 150)
+  const tracks = [{ ...empty(), take: { raw, clean: raw.map((v) => v / 2) } }]
+  const result = trimLoop(tracks, smooth)
+  const out = result[0].take.raw
+  assert.equal(out.length, end)
+  assert.equal(out.at(-1), out[0])
+  assert.ok(out[200] > 0.7 && out[8000] < 0.5)
+  assert.equal(out[10079], 0.25)
+  assert.equal(result[0].take.clean[1], out[1] / 2)
+  assert.equal(readWav(wav(mix(result, false)).buffer).length, end)
+  assert.equal(trimLoop(result, original)[0].take.raw, raw)
+  assert.deepEqual(
+    loopRegion([{ ...empty(), take: placeTake({ raw: new Float32Array(end) }, smooth, full) }], full),
+    smooth,
+  )
+  assert.equal(smoothBar({ from: 0, to: end }, 96), undefined)
+  assert.equal(smoothBar({ from: 0, to: end - 1 }, 96), undefined)
+  assert.equal(smoothBar({ from: 0, to: end + RATE }, 96), undefined)
+  assert.throws(() => trimLoop(tracks, { ...smooth, overlap: 10081 }), /Invalid/)
+})

@@ -11,7 +11,7 @@ import {
 } from 'expo-audio'
 import { File, Paths } from 'expo-file-system'
 import { isAvailableAsync, shareAsync } from 'expo-sharing'
-import { RATE, readWav, wav, type Device, type Input, type Playback } from './audio'
+import { RATE, readWav, wav, peakMeter, type Device, type Input, type Playback } from './audio'
 
 type Router = {
   configure(input: string, output: string): Promise<void>
@@ -20,6 +20,7 @@ type Router = {
   current(): CurrentRoute
   openMic(uid: string): Promise<string>
   micTime(uri: string): number
+  micLevel(uri: string): number
   finishMic(uri: string): void
   closeMic(uri: string): void
   play(uri: string, uid: string, loop: boolean): Promise<void>
@@ -70,6 +71,7 @@ async function iosRecorder() {
   const options = {
     ...preset,
     extension: '.wav',
+    isMeteringEnabled: true,
     sampleRate: RATE,
     numberOfChannels: 1,
     ios: { ...preset.ios, outputFormat: IOSOutputFormat.LINEARPCM },
@@ -129,6 +131,11 @@ export async function capture(route: Routing): Promise<Input> {
       }
       return {
         name: device.name,
+        level: () => {
+          if (closed) return 0
+          const db = rec.getStatus().metering
+          return db === undefined || db <= -100 ? 0 : 10 ** (db / 20)
+        },
         currentDevice: bridge ? undefined : async () => rec.getCurrentInput(),
         time: () => rec.currentTime,
         close,
@@ -159,6 +166,7 @@ export async function capture(route: Routing): Promise<Input> {
     }
     return {
       name: currentRoute().input?.name || 'Android input',
+      level: () => router.micLevel?.(uri) ?? 0,
       close: () => router.closeMic(uri),
       time: () => router.micTime(uri),
       snapshot,
@@ -172,11 +180,16 @@ export async function capture(route: Routing): Promise<Input> {
   // Android's MediaRecorder presets are compressed. AudioStream writes PCM
   // directly to disk on the platform-selected recording route.
   const stream = new AudioModule.AudioStream({ sampleRate: RATE, channels: 1, encoding: 'int16' })
+  const meter = peakMeter()
+  const subscription = stream.addListener('audioStreamBuffer', ({ data }) =>
+    meter.feed(new Int16Array(data)),
+  )
   let uri: string | undefined
   let closed = false
   function close() {
     if (closed) return
     closed = true
+    subscription.remove()
     stream.stop()
     stream.release()
     discard(uri)
@@ -187,6 +200,7 @@ export async function capture(route: Routing): Promise<Input> {
     uri = (await stream.startFileRecordingAsync({ format: 'wav' })).uri
     return {
       name: 'Android system input',
+      level: meter.level,
       close,
       time: () => (performance.now() - start) / 1000,
       async snapshot() {

@@ -44,6 +44,16 @@ const exportFrames = async () => {
 try {
   await page.addInitScript(() => {
     window.openCount = 0
+    window.locks = 0
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: {
+        async request(type) {
+          if (type !== 'screen') throw Error('Expected screen wake lock')
+          window.locks++
+          return { release: () => window.locks-- }
+        },
+      },
+    })
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     navigator.mediaDevices.getUserMedia = (opts) => {
       window.openCount++
@@ -59,16 +69,17 @@ try {
   }
   const anchor = await location('Record track 1')
   await shot('freeform')
-  await click('Loop setup')
-  await click('Disable count-in')
-  await click('Close')
+  await click('Turn count-in off')
   await click('Record track 1')
   await visible('Finish')
   assert.deepEqual(await location('Finish'), anchor)
   await page.waitForTimeout(3150)
+  await page.getByTestId('live-wave').locator('path').waitFor()
+  assert.equal(await page.evaluate(() => window.locks), 1)
   assert.ok(await btn('Finish').isVisible())
   await click('Finish')
   await visible('Record new layer')
+  await page.waitForFunction(() => window.locks === 0)
   assert.deepEqual(await location('Record new layer'), anchor)
   const n = await exportFrames()
   assert.ok(n > RATE * 2.5 && n < RATE * 4.8)
@@ -84,6 +95,21 @@ try {
   await click('Track 1 options')
   await click('Trim loop')
   await page.getByText('Fine · 10 ms').waitFor()
+  await click('Snap Beat')
+  for (let beat = Math.ceil(n / 30000); beat > 4; beat--) await click('End earlier')
+  await page.getByText('2.50s', { exact: true }).waitFor()
+  await click('Snap Fine')
+  await click('End later')
+  await click('Smooth to bar')
+  await click('Preview loop join')
+  await visible('Stop preview')
+  await shot('smooth')
+  await click('Apply trim')
+  await visible('Pause loop')
+  assert.equal((await exportFrames()) % (RATE * 2.5), 0)
+  await click('Track 1 options')
+  await click('Trim loop')
+  await visible('Disable smoothing')
   await click('Close')
   await click('Clear all tracks')
   await click('Confirm')
@@ -97,11 +123,13 @@ try {
   const before = await page.evaluate(() => window.openCount)
   await click('Record track 1')
   await page.getByText('Count in', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.locks), 1)
   await visible('Finish')
   await page.waitForTimeout(1310)
   await click('Finish')
   await page.getByText('Recording layer 2').waitFor({ timeout: 1500 })
   assert.equal(await page.evaluate(() => window.openCount), before + 1)
+  assert.equal(await page.evaluate(() => window.locks), 1)
   await page.waitForTimeout(1800)
   assert.deepEqual(await location('Finish'), anchor)
   await shot('layering')
@@ -114,8 +142,11 @@ try {
   await visible('Mute track 1')
   assert.equal(await btn('Mute track 2').count(), 0)
   await click('Record new layer')
-  await page.getByText('Recording layer 2').waitFor({ timeout: 1800 })
+  await page.getByText('Count in', { exact: true }).waitFor()
+  await page.getByText('Recording layer 2').waitFor()
+  await page.getByTestId('live-wave').locator('path').waitFor()
   await click('Cancel take')
+  await page.waitForFunction(() => window.locks === 0)
   await visible('Mute track 1')
   assert.deepEqual(errors, [])
   console.log(

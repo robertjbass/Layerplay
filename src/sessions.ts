@@ -3,6 +3,7 @@ import {
   loopRegion,
   sourceLength,
   trimLoop,
+  validOverlap,
   type Metronome,
   type Track,
   type Region,
@@ -18,7 +19,6 @@ export type Session = {
   bpm: number
   bars: number
   mode: Metronome
-  playbackClick?: boolean
   freeform: boolean
   immediate: boolean
   freeCount: boolean
@@ -72,12 +72,12 @@ function validate(m: Manifest, file: string) {
     m.region.from < 0 ||
     m.region.to <= m.region.from ||
     m.region.to > m.frames ||
+    !validOverlap(m.region, m.frames) ||
     !Number.isInteger(m.bpm) ||
     m.bpm < 60 ||
     m.bpm > 180 ||
     ![1, 2, 4].includes(m.bars) ||
     !['Audio', 'Visual', 'Off'].includes(m.mode) ||
-    (m.playbackClick !== undefined && typeof m.playbackClick !== 'boolean') ||
     ![m.freeform, m.immediate, m.freeCount, m.presetCount, m.reduce].every((b) => typeof b === 'boolean') ||
     !Array.isArray(m.tracks) ||
     !m.tracks.some((t) => t.raw) ||
@@ -155,7 +155,6 @@ export class SessionStore {
       bpm,
       bars,
       mode,
-      playbackClick: m.playbackClick ?? false,
       freeform,
       immediate,
       freeCount,

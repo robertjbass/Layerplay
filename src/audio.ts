@@ -1,11 +1,12 @@
 export const RATE = 48000
 type AudioPair = { raw: Float32Array; clean?: Float32Array }
-export type Take = AudioPair & { source?: AudioPair; from?: number }
-export type Region = { from: number; to: number }
+export type Take = AudioPair & { source?: AudioPair; from?: number; overlap?: number }
+export type Region = { from: number; to: number; overlap?: number }
 export type Track = { take?: Take; muted: boolean; gain: number }
 export type Device = { uid: string; name: string }
 export type Playback = { stop(): void; time(): number }
 export type Input = {
+  level(): number
   currentDevice?(): Promise<Device>
   listenForStop?(finish: () => void, failed: () => void): (() => void) | undefined
   name: string
@@ -16,10 +17,35 @@ export type Input = {
 }
 export const empty = (): Track => ({ muted: false, gain: 1 })
 
-export function loopRegion(tracks: Track[], fullLength: number) {
+// Retain short attacks between display updates without retaining PCM.
+export function peakMeter() {
+  let peak = 0,
+    last = -Infinity,
+    consumed = true
+  return {
+    feed(samples: Float32Array | Int16Array) {
+      let value = 0
+      for (let i = 0; i < samples.length; i++) value = Math.max(value, Math.abs(samples[i]))
+      if (samples instanceof Int16Array) value /= 32768
+      peak = consumed ? value : Math.max(peak, value)
+      consumed = false
+      last = performance.now()
+    },
+    level() {
+      consumed = true
+      return performance.now() - last < 200 ? peak : 0
+    },
+  }
+}
+
+export function loopRegion(tracks: Track[], fullLength: number): Region {
   const take = tracks.find((t) => t.take)?.take
   const from = take?.from ?? 0
-  return { from, to: from + (take?.raw.length ?? fullLength) }
+  return {
+    from,
+    to: from + (take?.raw.length ?? fullLength),
+    ...(take?.overlap && { overlap: take.overlap }),
+  }
 }
 
 function fade(buffer: Float32Array) {
@@ -31,20 +57,40 @@ function fade(buffer: Float32Array) {
   return buffer
 }
 
+export function validOverlap({ from, to, overlap = 0 }: Region, total: number) {
+  return Number.isInteger(overlap) && overlap >= 0 && overlap <= Math.min(RATE / 2, to - from, total - to)
+}
+
+// Preserve the last sample before the join. The next sample is the start
+// of the tail, mixed under the opening with only a short attack ramp.
+function renderRegion(pcm: Float32Array, { from, to, overlap }: Region) {
+  const out = pcm.slice(from, to)
+  if (!overlap) return fade(out)
+  const ramp = Math.min(128, overlap - 1)
+  for (let i = 0; i < overlap; i++) {
+    const tail = Math.cos((Math.PI * 0.5 * i) / Math.max(1, overlap - 1))
+    out[i] = out[i] * (i < ramp ? i / ramp : 1) + pcm[to + i] * tail
+  }
+  return out
+}
+
 // Retain each original take. Never crop an already cropped copy.
-export function trimLoop(tracks: Track[], { from, to }: Region): Track[] {
+export function trimLoop(tracks: Track[], region: Region): Track[] {
+  const { from, to, overlap } = region
   return tracks.map((track) => {
     if (!track.take) return track
     const source = track.take.source ?? track.take
-    if (from < 0 || to > source.raw.length || to <= from) throw new Error('Invalid trim range.')
+    if (from < 0 || to > source.raw.length || to <= from || !validOverlap(region, source.raw.length))
+      throw new Error('Invalid trim range.')
     const take =
       from === 0 && to === source.raw.length
         ? source
         : {
-            raw: fade(source.raw.slice(from, to)),
-            clean: source.clean && fade(source.clean.slice(from, to)),
+            raw: renderRegion(source.raw, region),
+            clean: source.clean && renderRegion(source.clean, region),
             source,
             from,
+            overlap,
           }
     return { ...track, take }
   })

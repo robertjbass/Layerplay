@@ -19,6 +19,7 @@ try {
     AudioBufferSourceNode.prototype.start = function (...args) {
       window.signal = this.buffer.getChannelData(0).some((v) => v !== 0)
       window.guide = { loop: this.loop, duration: this.buffer.duration, signal: window.signal }
+      window.resumePosition = args[1]
       return start.apply(this, args)
     }
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
@@ -94,7 +95,7 @@ try {
   await tap('Loop setup')
   await tap('2 bars')
   await tap('Metronome Audio')
-  await btn('Enable playback click').waitFor()
+  assert.equal(await btn('Enable playback click').count(), 0)
   await tap('Disable count-in')
   await tap('Close')
   await tap('Record track 1')
@@ -102,20 +103,24 @@ try {
   await pulse.waitFor()
   assert.equal(await page.evaluate(() => window.signal), true)
   await btn('Stop loop').waitFor({ timeout: 9000 })
-  await pulse.waitFor()
+  await page.waitForTimeout(550)
+  assert.equal(await pulse.count(), 0)
+  await tap('Pause loop')
+  await btn('Resume loop').waitFor()
+  await shot('paused')
+  await tap('Resume loop')
+  await page.waitForFunction(() => window.resumePosition > 0.3)
   await tap('Mute track 1')
   await page.waitForFunction(() => window.signal === false)
-  await tap('Loop setup')
-  await tap('Enable playback click')
-  await page.waitForFunction(() => window.signal === true)
-  await tap('Disable playback click')
-  await page.waitForFunction(() => window.signal === false)
-  await tap('Close')
+  await tap('Pause loop')
+  await tap('Stop loop')
+  await tap('Play loop')
+  await page.waitForFunction(() => window.resumePosition === 0 && !window.signal)
   await tap('Stop loop')
   assert.equal(await pulse.count(), 0)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed tempo preview, four-bar pulse, two-bar recording, muted playback and optional live click',
+    'Passed preview, four-bar pulse, recording-only click, pause/resume and stop resets position',
     points,
   )
 } catch (e) {

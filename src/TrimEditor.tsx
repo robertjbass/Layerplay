@@ -4,7 +4,7 @@ import Svg, { Line, Path } from 'react-native-svg'
 import { ChevronLeft, ChevronRight, Play, Square, Plus, Minus } from 'lucide-react-native'
 import { RATE, type Region, type Take } from './audio'
 
-import { clamp, moveEdge, noteStarts, windowAt, type Edge, type Snap } from './trim'
+import { clamp, moveEdge, noteStarts, smoothBar, windowAt, type Edge, type Snap } from './trim'
 type Props = {
   take: Take
   region: Region
@@ -114,6 +114,7 @@ export function TrimEditor({
   const size = view.to - view.from
   const zoom = Math.round(total / size)
   const span = draft.to - draft.from
+  const smooth = draft.overlap ? draft : freeform ? smoothBar(draft, bpm) : undefined
   const ratio = (frame: number) => (frame - view.from) / size
   const start = clamp(ratio(draft.from), 0, 1)
   const end = clamp(ratio(draft.to), 0, 1)
@@ -419,6 +420,25 @@ export function TrimEditor({
           </View>
         )
       })}
+      {smooth?.overlap ? (
+        <View style={t.row}>
+          {btn(
+            draft.overlap ? 'Disable smoothing' : 'Smooth to bar',
+            draft.overlap ? 'Smooth ✓' : 'Smooth to bar',
+            () => {
+              stop()
+              setDraft(draft.overlap ? { from: draft.from, to: draft.to + draft.overlap } : smooth)
+              setView({ from: 0, to: total })
+              setFocus('to')
+            },
+            !!draft.overlap,
+          )}
+          <Text style={[t.info, { flex: 1 }]}>
+            {((smooth.to - smooth.from) / RATE).toFixed(2)}s loop · Fade the last{' '}
+            {Math.round((smooth.overlap * 1000) / RATE)} ms over the start.
+          </Text>
+        </View>
+      ) : null}
       <View style={t.row}>
         {btn(
           'Restore full loop',

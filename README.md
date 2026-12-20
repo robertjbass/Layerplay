@@ -6,20 +6,24 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 
 Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, wait for four clicks, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
 
+The active track displays a [rolling waveform](docs/layering-preview.png) from the microphone during recording. Layerplay requests that the display stay awake through count-in, recording and layering. Finishing or canceling releases that request. Keep the app in the foreground. Locking the phone manually or switching apps can still interrupt a take.
+
+**Pause** holds the playhead while you change levels or mutes. **Resume** continues at that position. **Stop** resets playback to the start.
+
 ### Customize the session
 
 1. Open the project in a compatible Expo Go client on the same Wi-Fi as the development computer. For a desktop mic, use the browser preview on localhost.
 2. Connect an interface before recording, or try the built-in microphone. Tap the sliders in the top right for **Audio settings**, then **Find audio devices** where available. Allow microphone access. Expo Go on Android uses the system recording route.
 3. Tap the row showing the mode, tempo and metronome to open [Loop setup](docs/setup-preview.png). For **Preset**, pick a tempo and one, two or four bars. For **Freeform**, see the live controls below. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
-4. New loops start in **Visual** mode. After the count-in, the beat pulses silently. **Audio** keeps that pulse and adds a click during rehearsal and recording, with a higher pitch on beat one. Tap **Play** to rehearse before recording. Stop playback to change tempo or length. **Off** removes the ongoing pulse and click. Once you have a take, playback leaves out the live click by default. To keep hearing it, turn on **Loop setup → Audio → Click during playback**. Trim preview and WAV export always omit the live click. A click captured by the microphone will still be audible.
-5. **4-beat count-in** starts on in both Freeform and Preset. Tap **Record** and play after four audible clicks and visual beats, even with the metronome set to Off. In Freeform, only the first take gets the count-in. Turn off count-in to skip the lead-in. The app remembers each mode’s count-in setting separately.
+4. New loops start in **Visual** mode. After the count-in, the beat pulses silently. **Audio** keeps that pulse and adds a click during rehearsal and recording, with a higher pitch on beat one. Tap **Play** to rehearse before recording. Stop playback to change tempo or length. **Off** removes the ongoing pulse and click. Once you have a take, playback shows loop progress without a metronome. Trim preview and WAV export also omit the live click. A click captured by the microphone will still be audible.
+5. **4-beat count-in** starts on in both Freeform and Preset. Tap **Record** and play after four audible clicks and visual beats, even with the metronome set to Off. Tap the **Count-in** control above the dial to toggle it before the first take or a later layer. With count-in on, tapping **Layer** stops the current playback, counts four beats and restarts the loop from the beginning. Switch it off to join mid-loop. **Layer immediately** goes straight into the next track without counting twice. The app remembers each mode’s count-in setting separately.
 6. Preset starts with one track. Tap **Add track** to create and arm a new one, then tap **Record**. Use the cross to remove an empty track. Clear all returns the session to one empty track.
 7. Tap a recorded waveform or track number to open trim, volume, replace and clear. Tap an empty track to arm it. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
 8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. Wait for **Saved** before closing the app. Export creates a separate mix for sharing.
 
 ### My Loops
 
-Finish a take to save it automatically. [The folder button](docs/library-preview.png) opens **My Loops** and stops playback. The first launch with saved sessions offers [Resume last loop](docs/resume-preview.png), **Start new** or **Browse all loops**. Reopening a loop restores it paused. Tap a title to open it, or use the three dots to rename, duplicate or delete. Delete requires confirmation. Start new and Clear all leave the last saved loop in the library.
+Finish a take to save it automatically. [The folder button](docs/library-preview.png) opens **My Loops** and stops playback. The first launch with saved sessions offers [Resume last loop](docs/resume-preview.png), **Start new** or **Browse all loops**. Reopening a loop starts with playback stopped. Tap a title to open it, or use the three dots to rename, duplicate or delete. Delete requires confirmation. Start new and Clear all leave the last saved loop in the library.
 
 - Track order, original audio, any bleed-reduced version, non-destructive trim, volume, mute, tempo, metronome, count-in, recording mode and layer transition are saved. Undo history, the running playhead, in-progress takes, device routing, calibration offsets and voice permission state are temporary.
 - Wait for **Saved** before closing. If saving fails, free space and tap **Retry**. Export an important mix while you still have the performance available. A WAV contains the audible mix and cannot restore individual tracks.
@@ -33,7 +37,7 @@ Each loop has a version 1 JSON manifest that points to immutable 48 kHz mono Flo
 
 Before recording, open **Loop setup → Preview tempo** to hear four clicks. Changing BPM during the preview restarts it at the new tempo. Closing setup stops the preview. Your recording metronome setting stays unchanged.
 
-During count-in and your first Freeform take the pointer covers one bar per turn. After the first take a turn represents the entire loop. With **Visual** or **Audio** on, an inner ring pulses every beat, with a stronger accent on beat one. [The numbers](docs/beat-preview.png) cycle around the button every bar, starting with 1 at the top, 2 on the right, 3 at the bottom and 4 on the left. The count restarts when the loop wraps, even for partial bars. Reduced motion keeps the active number steady.
+During count-in and your first Freeform take the pointer covers one bar per turn. After the first take a turn represents the entire loop. During rehearsal and recording with **Visual** or **Audio** on, an inner ring pulses every beat, with a stronger accent on beat one. [The numbers](docs/beat-preview.png) cycle around the button every bar, starting with 1 at the top, 2 on the right, 3 at the bottom and 4 on the left. The count restarts when the loop wraps, even for partial bars. Reduced motion keeps the active number steady.
 
 ### Freeform performance
 
@@ -44,7 +48,7 @@ Before recording, use **Loop setup** to change the transition, metronome and opt
 | **Play first** (default) | Play the phrase repeatedly. | Tap **Layer** at any point to start adding a part. Tap **Finish** to keep it and return to playback. |
 | **Layer immediately** | Play the phrase and start capturing the second track automatically. | Tap **Finish** to keep that track. Use **Layer** to add more. |
 
-The first loop sets the timing for every layer. If you play across the end, recording wraps to the beginning. Several passes recorded before the next **Finish** combine into one new track, audible after committing it. You can mute it or undo it independently. The next available empty track is reused before creating another. Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass and any further count-in during live layering. Trim opens from track details and starts in Fine mode.
+The first loop sets the timing for every layer. If you play across the end, recording wraps to the beginning. Several passes recorded before the next **Finish** combine into one new track, audible after committing it. You can mute it or undo it independently. The next available empty track is reused before creating another. Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass. Trim opens from track details and starts in Fine mode.
 
 Freeform is limited by available memory and recording storage. It is intended for short musical phrases. When the platform makes live PCM available, Layer immediately keeps the microphone running through the handoff. If a device requires a finalized WAV, the capture restarts for the new layer, which may introduce a gap. The browser tests verify both transitions with synthetic input. Check timing on the intended phone before using it live.
 
@@ -52,6 +56,7 @@ Freeform is limited by available memory and recording storage. It is intended fo
 
 Tap the recorded track and choose **Trim loop**. [Play](docs/trim-preview.png) repeats your selection. **Hear join** begins near the end so you can hear it wrap around. If the entire mix is muted or turned down, preview temporarily solos this track. **Apply trim** commits the selection. Closing without applying discards the draft.
 
+- If a Freeform selection runs slightly past a full 4/4 bar, [**Smooth to bar**](docs/smooth-preview.png) offers to fade the extra audio over the opening. The suggested length uses the selected tempo and start point. The overage must be at most one beat and no more than half a second. At 96 BPM, a 30.21-second take can repeat every 30 seconds with a 210 ms overlap. Use **Hear join** to compare before applying. Moving a trim point clears the overlap.
 - Tap **Start** or **End**, then use **+** and **−** to [zoom up to 32×](docs/trim-zoom.png). Drag the waveform to pan or tap **Fit** to see the whole recording. Zoom does not change the trim points.
 - Drag the upper start handle or lower end handle. **Fine** leaves the handles off-grid. Its arrows move 10 ms at 1× and 2×, 5 ms at 4× and 1 ms at 8× or higher. **Beat** moves to the tempo grid. **Note** follows detected attacks on the displayed track, indicated by dashed lines. Sustained notes, background noise and soft attacks can confuse detection. Use Fine to override it.
 

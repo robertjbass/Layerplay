@@ -30,7 +30,6 @@ function state() {
     bpm: 103,
     bars: 4,
     mode: 'Visual',
-    playbackClick: true,
     freeform: false,
     immediate: true,
     freeCount: false,
@@ -94,4 +93,17 @@ test('Independent duplicate, rename, delete and recovery with unreadable files',
   await store.load(items[0])
   data.delete(named.tracks[0].raw)
   await assert.rejects(store.load(named), /incomplete/)
+})
+
+test('reopening smooth overlap retains the tail, original samples and exact mix', async () => {
+  const { store, storage } = mock()
+  const initial = state()
+  const project = newProject()
+  const region = { from: 2000, to: 43000, overlap: 5000 }
+  const edited = { ...initial, tracks: trimLoop(initial.tracks, region) }
+  const manifest = await store.save(project, edited)
+  const restored = await new SessionStore(storage).load(manifest)
+  assert.deepEqual(mix(restored.tracks, false), mix(edited.tracks, false))
+  assert.equal(restored.tracks[0].take.overlap, 5000)
+  assert.deepEqual(restored.tracks[0].take.source.raw, initial.tracks[0].take.raw)
 })

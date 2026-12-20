@@ -1,6 +1,6 @@
 import { listenForStop } from './voice.web'
 export { voiceAvailable } from './voice.web'
-import { RATE, resample, wav, type Playback, type Input, type Device } from './audio'
+import { RATE, resample, wav, peakMeter, type Playback, type Input, type Device } from './audio'
 
 import type { Routing, CurrentRoute } from './routes'
 export const canChooseOutput = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype
@@ -129,10 +129,12 @@ export async function capture(route: Routing): Promise<Input> {
       channelCountMode: 'explicit',
     })
     const buffers: Float32Array[] = []
+    const meter = peakMeter()
     let first = -1
     recorder.port.onmessage = ({ data }) => {
       if (first === -1) first = data.start
       buffers.push(data.block)
+      meter.feed(data.block)
     }
     source.connect(recorder).connect(audio.destination)
     async function snapshot() {
@@ -143,6 +145,7 @@ export async function capture(route: Routing): Promise<Input> {
     track = mic.getAudioTracks()[0]
     return {
       listenForStop: (finish, failed) => listenForStop(mic.getAudioTracks()[0], finish, failed),
+      level: meter.level,
       name: mic.getAudioTracks()[0].label || 'Microphone',
       time: () => (first === -1 ? 0 : audio.currentTime - first / audio.sampleRate),
       close() {

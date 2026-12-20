@@ -16,6 +16,7 @@ import {
 } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFonts } from 'expo-font'
+import { useKeepAwake } from 'expo-keep-awake'
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold'
 import { SpaceGrotesk_500Medium } from '@expo-google-fonts/space-grotesk/500Medium'
 import Svg, { Circle, G, Line, Path } from 'react-native-svg'
@@ -29,6 +30,7 @@ import {
   ChevronDown,
   Metronome,
   Minus,
+  Pause,
   Play,
   Plus,
   SlidersHorizontal,
@@ -42,7 +44,7 @@ import {
 import { canChooseOutput, canChooseInput, RoutePicker } from './src/device'
 import { TrimEditor } from './src/TrimEditor'
 import { system, useLooper } from './src/useLooper'
-import { type Track } from './src/audio'
+import { type Input, type Track } from './src/audio'
 
 const accent = '#ff7147',
   ink = '#111214',
@@ -52,6 +54,10 @@ const accent = '#ff7147',
 const colors = [accent, '#6ed7b2', '#b49afa', '#edc062']
 const bold = 'SpaceGrotesk_700Bold',
   med = 'SpaceGrotesk_500Medium'
+function KeepRecordingAwake() {
+  useKeepAwake(undefined, { suppressDeactivateWarnings: true })
+  return null
+}
 type Looper = ReturnType<typeof useLooper>
 type ButtonProps = {
   label: string
@@ -254,11 +260,9 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
             origin="150,150"
           />
         </Svg>
-        {beat > 0 &&
-          fraction < 1 &&
-          (phase === 'Count in' || ((recording || l.playing) && l.mode !== 'Off')) && (
-            <DialCount position={fraction * dialBeats} bpm={l.bpm} size={size} color={color} />
-          )}
+        {beat > 0 && fraction < 1 && l.guiding && (
+          <DialCount position={fraction * dialBeats} bpm={l.bpm} size={size} color={color} />
+        )}
         <Btn
           action={recording ? l.finish : record}
           label={
@@ -301,24 +305,78 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
           </Text>
         </Btn>
       </View>
-      <Btn
-        label={recording ? 'Cancel take' : l.playing ? 'Stop loop' : 'Play loop'}
-        style={s.side}
-        disabled={!recording && ((!l.filled && l.mode === 'Off') || l.busy)}
-        action={() => (recording || l.playing ? l.stop() : l.listen())}
-      >
-        {recording ? (
-          <X size={22} color={white} />
-        ) : l.playing ? (
-          <Square color={white} fill={white} size={21} />
-        ) : (
-          <Play size={23} color={white} fill={white} />
-        )}
-        <Text style={s.caption}>{recording ? 'Cancel' : l.playing ? 'Stop' : 'Play'}</Text>
-      </Btn>
+      {l.filled && (l.playing || l.paused) ? (
+        <View style={{ gap: 8 }}>
+          <Btn
+            label={l.paused ? 'Resume loop' : 'Pause loop'}
+            style={[s.side, { height: 55 }]}
+            action={l.paused ? l.resume : l.pause}
+          >
+            {l.paused ? (
+              <Play color={white} fill={white} size={21} />
+            ) : (
+              <Pause color={white} fill={white} size={21} />
+            )}
+            <Text style={[s.caption, { fontSize: 12 }]}>{l.paused ? 'Resume' : 'Pause'}</Text>
+          </Btn>
+          <Btn label="Stop loop" style={[s.side, { height: 55 }]} action={l.stop}>
+            <Square color={white} fill={white} size={19} />
+            <Text style={s.caption}>Stop</Text>
+          </Btn>
+        </View>
+      ) : (
+        <Btn
+          label={recording ? 'Cancel take' : l.playing ? 'Stop loop' : 'Play loop'}
+          style={s.side}
+          disabled={!recording && ((!l.filled && l.mode === 'Off') || l.busy)}
+          action={() => (recording || l.playing ? l.stop() : l.listen())}
+        >
+          {recording ? (
+            <X size={22} color={white} />
+          ) : l.playing ? (
+            <Square color={white} fill={white} size={21} />
+          ) : (
+            <Play size={23} color={white} fill={white} />
+          )}
+          <Text style={s.caption}>{recording ? 'Cancel' : l.playing ? 'Stop' : 'Play'}</Text>
+        </Btn>
+      )}
     </View>
   )
 }
+
+// Read the same capture stream as the take. Keep a short rolling envelope
+// local to this row so metering never redraws the whole performance screen.
+const LiveWave = memo(function LiveWave({
+  input,
+  color,
+}: {
+  input: React.RefObject<Input | null>
+  color: string
+}) {
+  const [peaks, setPeaks] = useState<number[]>([])
+  React.useEffect(() => {
+    const timer = setInterval(() => {
+      const level = input.current?.level() ?? 0
+      setPeaks((last) => [...last.slice(-59), level])
+    }, 60)
+    return () => clearInterval(timer)
+  }, [input])
+  const path = peaks
+    .map((value, index) => {
+      const h = Math.min(19, Math.sqrt(value) * 27)
+      return h > 0 ? 'M' + ((60 - peaks.length + index) * 4.5 + 2) + ' ' + (20 - h) + 'v' + 2 * h : ''
+    })
+    .join('')
+  return (
+    <View testID="live-wave" accessibilityLabel="Live input">
+      <Svg width="100%" height={40} viewBox="0 0 270 40" preserveAspectRatio="none">
+        <Line x1="0" x2="270" y1="20" y2="20" stroke={color} strokeWidth={1} opacity={0.4} />
+        {path ? <Path d={path} stroke={color} strokeWidth={2.8} /> : null}
+      </Svg>
+    </View>
+  )
+})
 
 const Wave = memo(function Wave({
   track,
@@ -649,22 +707,6 @@ function LoopSetup({ l }: { l: Looper }) {
           ))}
         </View>
       </View>
-      {l.mode === 'Audio' && (
-        <Btn
-          label={l.playbackClick ? 'Disable playback click' : 'Enable playback click'}
-          disabled={l.busy}
-          action={l.togglePlaybackClick}
-          style={[s.between, { minHeight: 44 }]}
-        >
-          <View style={[s.row, { gap: 8 }]}>
-            {l.playbackClick ? <Volume2 color={accent} size={19} /> : <VolumeX color={dim} size={19} />}
-            <Text style={s.body}>Click during playback</Text>
-          </View>
-          <Text style={[s.caption, { color: l.playbackClick ? accent : dim }]}>
-            {l.playbackClick ? 'On' : 'Off'}
-          </Text>
-        </Btn>
-      )}
       <View style={s.between}>
         <Btn
           label={l.countIn ? 'Disable count-in' : 'Enable count-in'}
@@ -994,9 +1036,7 @@ function Studio() {
               : 'Play now'
             : status === 'Playing'
               ? l.filled
-                ? l.mode === 'Audio' && l.playbackClick
-                  ? 'Looping + live click'
-                  : 'Looping'
+                ? 'Looping'
                 : 'Metronome'
               : status === 'Ready'
                 ? 'Ready'
@@ -1019,6 +1059,7 @@ function Studio() {
   }
   return (
     <SafeAreaView style={s.page}>
+      {l.busy && !l.previewingTempo && <KeepRecordingAwake />}
       <StatusBar barStyle="light-content" />
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View
@@ -1121,7 +1162,7 @@ function Studio() {
                   <ChevronDown color={dim} size={18} />
                 </Btn>
                 <View style={[s.center, { height: 34 }]}>
-                  {status === 'Count in' || l.mode !== 'Off' ? (
+                  {l.guiding ? (
                     <View style={[s.row, { gap: 6 }]}>
                       {[1, 2, 3, 4].map((n) => {
                         const lit = l.clock.beat > 0 && ((l.clock.beat - 1) % 4) + 1 === n
@@ -1146,21 +1187,37 @@ function Studio() {
                       })}
                     </View>
                   ) : (
-                    <Text style={s.caption}>
-                      {l.freeform
-                        ? !l.filled
-                          ? l.immediate
-                            ? 'Layer immediately'
-                            : l.countIn
-                              ? '4-beat count-in'
-                              : ''
-                          : l.cycle.toFixed(2) + 's loop'
-                        : l.filled
+                    <View style={[s.row, { gap: 14 }]}>
+                      <Btn
+                        label={l.countIn ? 'Turn count-in off' : 'Turn count-in on'}
+                        action={() => l.setCountIn(!l.countIn)}
+                        disabled={l.busy}
+                        style={[
+                          s.row,
+                          {
+                            height: 36,
+                            gap: 6,
+                            paddingHorizontal: 10,
+                            borderRadius: 18,
+                            backgroundColor: l.countIn ? '#35241f' : '#222327',
+                          },
+                        ]}
+                      >
+                        {l.countIn ? <Check color={accent} size={15} /> : <Plus color={dim} size={15} />}
+                        <Text style={[s.caption, { color: l.countIn ? accent : dim }]}>
+                          Count-in · {l.countIn ? '4 beats' : 'Off'}
+                        </Text>
+                      </Btn>
+                      <Text style={s.caption}>
+                        {l.filled
                           ? l.cycle.toFixed(2) + 's loop'
-                          : l.bars +
-                            (l.bars === 1 ? ' bar' : ' bars') +
-                            (l.countIn ? ' · 4-beat count-in' : '')}
-                    </Text>
+                          : l.freeform
+                            ? l.immediate
+                              ? 'Layer immediately'
+                              : 'Play first'
+                            : l.bars + (l.bars === 1 ? ' bar' : ' bars')}
+                      </Text>
+                    </View>
                   )}
                 </View>
                 <Turntable l={l} size={size} record={record} />
@@ -1176,7 +1233,7 @@ function Studio() {
                           (l.freeform && !l.filled
                             ? 0
                             : l.cycle *
-                              (status === 'Layering' || status === 'Playing' || status === 'Recording'
+                              (status === 'Layering' || l.playing || l.paused || status === 'Recording'
                                 ? l.clock.fraction
                                 : 1))
                         ).toFixed(1)}
@@ -1230,6 +1287,7 @@ function Studio() {
                   {l.tracks.map((track, i) => {
                     const active = l.selected === i,
                       c = colors[i % colors.length],
+                      live = active && (status === 'Recording' || status === 'Layering'),
                       has = !!track.take
                     return (
                       <View
@@ -1261,10 +1319,18 @@ function Studio() {
                           <Text style={{ fontSize: 21, fontFamily: bold, color: c, letterSpacing: -0.9 }}>
                             {String(i + 1).padStart(2, '0')}
                           </Text>
-                          <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
-                            <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} />
-                            {(l.playing || status === 'Recording' || status === 'Layering') &&
-                              (has || (active && l.busy)) && (
+                          <View style={{ flex: 1, opacity: !live && track.muted ? 0.3 : 1 }}>
+                            {live ? (
+                              <LiveWave input={l.input} color={c} />
+                            ) : (
+                              <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} />
+                            )}
+                            {!live &&
+                              has &&
+                              (l.playing ||
+                                l.paused ||
+                                status === 'Recording' ||
+                                status === 'Layering') && (
                                 <View
                                   style={{
                                     position: 'absolute',

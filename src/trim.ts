@@ -1,7 +1,18 @@
-import { RATE, type Region } from './audio.ts'
+import { RATE, frames, type Region } from './audio.ts'
 
 export type Snap = 'Fine' | 'Beat' | 'Note'
-export type Edge = keyof Region
+export type Edge = 'from' | 'to'
+
+// Freeform has no fixed duration. Suggest only a nearby completed bar,
+// measured from the chosen start, and never extend or time-stretch the take.
+export function smoothBar({ from, to }: Region, bpm: number): Region | undefined {
+  const bars = Math.floor(((to - from) * bpm) / (240 * RATE))
+  if (bars < 1) return
+  const end = from + frames(bpm, bars)
+  const overlap = to - end
+  if (overlap < 2 || overlap > Math.min(RATE / 2, (RATE * 60) / bpm)) return
+  return { from, to: end, overlap }
+}
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
 // Compare short-term peaks with a decaying envelope so sustained notes
@@ -81,5 +92,6 @@ export function moveEdge(
       }
     }
   }
-  return { ...draft, [edge]: clamp(Math.round(next), low, high) }
+  const value = clamp(Math.round(next), low, high)
+  return value === at ? draft : { from: draft.from, to: draft.to, [edge]: value }
 }

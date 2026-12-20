@@ -49,7 +49,6 @@ export function useLooper() {
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
   const [mode, setMode] = useState<Metronome>(defaultMetronome)
-  const [playbackClick, setPlaybackClick] = useState(false)
   const [freeCount, setFreeCount] = useState(true)
   const [presetCount, setPresetCount] = useState(true)
   const countIn = freeform ? freeCount : presetCount
@@ -91,8 +90,12 @@ export function useLooper() {
   const input = useRef<Input | null>(null)
   const filled = tracks.some((t) => t.take)
   const playing = clock.phase === 'Playing'
+  const paused = clock.phase === 'Paused'
   const previewingTempo = clock.phase === 'Tempo preview'
-  const busy = !playing && clock.phase !== 'Ready'
+  const busy = !playing && !paused && clock.phase !== 'Ready'
+  const guiding =
+    clock.phase === 'Count in' ||
+    (mode !== 'Off' && (clock.phase === 'Recording' || clock.phase === 'Layering' || (playing && !filled)))
   const fullLength = sourceLength(tracks, frames(bpm, freeform ? 1 : bars))
   const region = loopRegion(tracks, fullLength)
   const cycle = (region.to - region.from) / RATE
@@ -105,14 +108,13 @@ export function useLooper() {
       bpm,
       bars,
       mode,
-      playbackClick,
       freeform,
       immediate,
       freeCount,
       presetCount,
       reduce,
     }),
-    [tracks, selected, bpm, bars, mode, playbackClick, freeform, immediate, freeCount, presetCount, reduce],
+    [tracks, selected, bpm, bars, mode, freeform, immediate, freeCount, presetCount, reduce],
   )
   const library = useLibrary(session, (state) => {
     stop()
@@ -124,7 +126,6 @@ export function useLooper() {
     tempo(state?.bpm ?? 96)
     length(state?.bars ?? 2)
     setMode(state?.mode ?? defaultMetronome)
-    setPlaybackClick(state?.playbackClick ?? false)
     setFreeform(state?.freeform ?? true)
     setImmediate(state?.immediate ?? false)
     setFreeCount(state?.freeCount ?? true)
@@ -215,7 +216,6 @@ export function useLooper() {
     preserve = false,
     metronome = mode,
     startAt = 0,
-    clickOnLoop = playbackClick,
   ) {
     const range = loopRegion(next, fullLength)
     const rehearsal = !next.some((t) => t.take)
@@ -226,11 +226,11 @@ export function useLooper() {
     stop()
     const id = generation.current
     if (rehearsal && metronome === 'Off') return
-    show({ ...initial, phase: 'Playing' })
+    show({ ...initial, phase: 'Playing', fraction: position / seconds })
     try {
       const player = await play(
         routing,
-        monitor(mix(next, reduction), bpm, rehearsalBars, rehearsal || clickOnLoop ? metronome : 'Off'),
+        rehearsal ? monitor(new Float32Array(), bpm, rehearsalBars, metronome) : mix(next, reduction),
         true,
         position,
       )
@@ -246,6 +246,18 @@ export function useLooper() {
     } catch (err) {
       if (generation.current === id) fail(err)
     }
+  }
+
+  // Save the source position, not a running player. Mix edits made while
+  // paused are then reflected when playback resumes.
+  function pause() {
+    if (!playing || !filled) return
+    const fraction = output.current ? (output.current.time() % cycle) / cycle : clock.fraction
+    release()
+    show({ ...initial, phase: 'Paused', fraction })
+  }
+  function resume() {
+    if (paused && filled) void listen(tracks, reduce, false, mode, clock.fraction * cycle)
   }
 
   // Keep the same trigger for the main button and the optional voice command.
@@ -276,8 +288,9 @@ export function useLooper() {
 
   async function runFreeform() {
     library.dismissWelcome()
-    // Keep playback running when punching into a loop midway through a pass.
-    if (!filled) stop()
+    // A manual count starts the backing on beat one. Without it, punch in
+    // wherever the running loop is. Automatic layering never counts twice.
+    if (!filled || countIn) stop()
     const id = ++generation.current
     const active = () => generation.current === id
     const tail =
@@ -296,25 +309,27 @@ export function useLooper() {
       let layerStart = 0
       let target = selected
 
-      if (!filled) {
-        // Only the very first take has a count-in. The metronome can loop
-        // independently for as long as the musician keeps playing.
-        const bar = frames(bpm, 1) / RATE
-        const clicks = mode === 'Audio' || countIn
-        if (clicks) {
-          const player = await play(routing, monitor(new Float32Array(), bpm, 1, 'Audio'), mode === 'Audio')
-          if (!active()) return player.stop()
-          output.current = player
-          const readyBy = performance.now() + 5000
-          while (active() && (player.time() <= 0 || mic.time() <= 0)) {
-            if (performance.now() > readyBy)
-              throw new Error('Unable to start the click. Check your audio output.')
-            await wait(8)
-          }
-          if (!active()) return
-          start = Math.max(0, mic.time() - player.time())
+      const bar = frames(bpm, 1) / RATE
+      const clicks = (!filled && mode === 'Audio') || countIn
+      if (clicks) {
+        const player = await play(
+          routing,
+          monitor(new Float32Array(), bpm, 1, 'Audio'),
+          !filled && mode === 'Audio',
+        )
+        if (!active()) return player.stop()
+        output.current = player
+        const readyBy = performance.now() + 5000
+        while (active() && (player.time() <= 0 || mic.time() <= 0)) {
+          if (performance.now() > readyBy)
+            throw new Error('Unable to start the click. Check your audio output.')
+          await wait(8)
         }
-        if (countIn) start += bar
+        if (!active()) return
+        start = Math.max(0, mic.time() - player.time())
+      }
+      if (countIn) start += bar
+      if (!filled) {
         let armed = false
         while (active()) {
           const elapsed = mic.time() - start
@@ -386,11 +401,26 @@ export function useLooper() {
       const armedTracks = base.slice()
       if (target === armedTracks.length) armedTracks.push(empty())
       showDraft({ tracks: armedTracks, target })
+      const countedLayer = filled && countIn
+      if (countedLayer) {
+        const deadline = performance.now() + (bar + 3) * 1000
+        while (active() && mic.time() < start) {
+          if (performance.now() > deadline) throw new Error('Count-in stalled. Check your input.')
+          const fraction = Math.min(0.999999, Math.max(0, 1 + (mic.time() - start) / bar))
+          show({ phase: 'Count in', fraction, beat: 1 + Math.floor(fraction * 4) })
+          await wait(12)
+        }
+        if (!active()) return
+        layerStart = start
+        output.current?.stop()
+        output.current = null
+      }
       // Punching into clean playback needs the recording guide at the same
-      // loop phase. In Visual/Off or with a running click, reuse the player.
-      if (!output.current || (mode === 'Audio' && !playbackClick)) {
+      // loop phase. Visual and Off can reuse the player.
+      if (!output.current || mode === 'Audio') {
         const samples = monitor(mix(base, false), bpm, bars, mode)
-        const position = (output.current?.time() ?? 0) % duration
+        const position =
+          paused && !countedLayer ? clock.fraction * duration : (output.current?.time() ?? 0) % duration
         output.current?.stop()
         output.current = null
         const player = await play(routing, samples, true, position)
@@ -402,8 +432,8 @@ export function useLooper() {
       armVoice(mic, id)
       // Estimate which point in the backing loop corresponds to the first
       // captured sample. This works for both a fresh layer and a mid-loop tap.
-      let phase = backing.time() - mic.time() + layerStart
-      let aligned = false
+      let phase = countedLayer ? 0 : backing.time() - mic.time() + layerStart
+      let aligned = countedLayer
       while (active()) {
         const position = backing.time()
         const elapsed = mic.time() - layerStart
@@ -543,13 +573,7 @@ export function useLooper() {
   function changeMode(next: Metronome) {
     if (busy || mode === next) return
     setMode(next)
-    if (playing && (!filled || (playbackClick && (next === 'Audio' || mode === 'Audio'))))
-      void listen(tracks, reduce, true, next)
-  }
-  function togglePlaybackClick() {
-    if (busy) return
-    setPlaybackClick(!playbackClick)
-    if (playing && filled) void listen(tracks, reduce, true, mode, 0, !playbackClick)
+    if (playing && !filled) void listen(tracks, reduce, true, next)
   }
   function addTrack() {
     if (busy) return
@@ -567,7 +591,8 @@ export function useLooper() {
   }
   function update(next: Track[]) {
     setTracks(next)
-    if (playing) void listen(next, reduce, true)
+    if ((playing || paused) && !next.some((t) => t.take)) stop()
+    else if (playing) void listen(next, reduce, true)
   }
   function edit(i: number, changes: Partial<Track>) {
     update(tracks.map((t, index) => (index === i ? { ...t, ...changes } : t)))
@@ -589,8 +614,8 @@ export function useLooper() {
     const next = i === undefined ? blank() : tracks.map((t, j) => (j === i ? empty() : t))
     if (!next.some((t) => t.take)) library.detach()
     if (i === undefined) stop()
-    setTracks(next)
-    if (i !== undefined && playing) void listen(next, reduce, true)
+    if (i === undefined) setTracks(next)
+    else update(next)
     select(i ?? 0)
     note('')
   }
@@ -734,8 +759,11 @@ export function useLooper() {
     tracks: draft?.tracks ?? tracks,
     mode,
     changeMode,
-    playbackClick,
-    togglePlaybackClick,
+    guiding,
+    input,
+    pause,
+    resume,
+    paused,
     countIn,
     setCountIn,
     addTrack,

@@ -64,6 +64,9 @@ class LayerplayRoutingModule : Module() {
     Function("micTime") { uri: String ->
       mic?.takeIf { it.uri == uri }?.seconds() ?: 0.0
     }
+    Function("micLevel") { uri: String ->
+      mic?.takeIf { it.uri == uri }?.peak?.getAndSet(0)?.div(32768.0) ?: 0.0
+    }
     Function("finishMic") { uri: String ->
       mic?.takeIf { it.uri == uri }?.finish()
       Unit
@@ -151,6 +154,7 @@ class LayerplayRoutingModule : Module() {
 
 private class Capture(val record: AudioRecord, private val file: File) {
   val uri = Uri.fromFile(file).toString()
+  val peak = java.util.concurrent.atomic.AtomicInteger(0)
   @Volatile private var running = true
   @Volatile private var bytes = 0L
   @Volatile private var failure: Throwable? = null
@@ -163,6 +167,12 @@ private class Capture(val record: AudioRecord, private val file: File) {
           if (n > 0) {
             out.write(block, 0, n)
             bytes += n
+            var level = 0
+            for (i in 0 until n - 1 step 2) {
+              val sample = (block[i].toInt() and 255) or (block[i+1].toInt() shl 8)
+              level = maxOf(level, kotlin.math.abs(sample))
+            }
+            if (level > peak.get()) peak.set(level)
           } else if (running) error("Microphone disconnected.")
         }
       }
