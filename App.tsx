@@ -52,6 +52,8 @@ const accent = '#ff7147',
   dim = '#a4a5aa',
   line = '#323338'
 const colors = [accent, '#6ed7b2', '#b49afa', '#edc062']
+// Only local previews with an explicit label show a build marker.
+const previewLabel = process.env.EXPO_PUBLIC_LAYERPLAY_PREVIEW
 const bold = 'SpaceGrotesk_700Bold',
   med = 'SpaceGrotesk_500Medium'
 function KeepRecordingAwake() {
@@ -132,9 +134,11 @@ function DialCount({
   const [reduced, setReduced] = useState(false)
   React.useEffect(() => {
     let live = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
-      if (live) setReduced(value)
-    })
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (live) setReduced(value)
+      })
+      .catch(() => {})
     const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced)
     return () => {
       live = false
@@ -153,9 +157,10 @@ function DialCount({
   return (
     <View
       pointerEvents="none"
+      collapsable={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
     >
       {!reduced && (
         <View
@@ -185,7 +190,7 @@ function DialCount({
             width: diameter,
             height: diameter,
             borderRadius: diameter / 2,
-            backgroundColor: downbeat ? color : '#151619',
+            backgroundColor: downbeat ? color : reduced ? white : '#151619',
             opacity,
           },
         ]}
@@ -194,7 +199,7 @@ function DialCount({
           allowFontScaling={false}
           style={{
             fontFamily: bold,
-            color: downbeat ? ink : color,
+            color: downbeat || reduced ? ink : color,
             fontSize: size * 0.084,
             lineHeight: diameter,
             textAlign: 'center',
@@ -204,6 +209,20 @@ function DialCount({
           {index + 1}
         </Text>
       </View>
+      {reduced && previewLabel ? (
+        <Text
+          style={{
+            position: 'absolute',
+            bottom: size * 0.24,
+            alignSelf: 'center',
+            color: ink,
+            fontSize: Math.max(9, size * 0.04),
+            fontFamily: bold,
+          }}
+        >
+          Reduced motion
+        </Text>
+      ) : null}
     </View>
   )
 }
@@ -1102,6 +1121,7 @@ function Studio() {
               >
                 Layerplay
               </Text>
+              {previewLabel ? <Text style={[s.caption, { color: accent }]}>{previewLabel}</Text> : null}
             </View>
             <View style={[s.row, { gap: width < 400 ? 3 : 9 }]}>
               <Btn
