@@ -6,9 +6,9 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 
 Open [Layerplay Android releases](https://github.com/robertjbass/Layerplay-Releases/releases) on your Android phone. No sign-in is required. Open the newest beta and download **Layerplay-Beta.apk** under **Assets**. Install over your existing beta to keep your projects. Allow microphone access when you record. The installed app works offline.
 
-**Upgrading from Beta 1 or 2?** Install Beta 3 manually once. The earlier versions cannot discover the public feed.
+**Upgrading from Beta 1 or 2?** Install the latest beta manually once. The earlier versions cannot discover the public feed.
 
-Starting with Beta 3, stop playback and open **Audio settings → Check for updates**. Tap **Download & install** when a newer release appears. If Android asks you to allow this source, grant permission and return to Layerplay to retry. Android asks for confirmation before it updates the app. The installer checks the checksum, Android package, version and signing certificate. The update check uses GitHub’s public releases API without credentials.
+Starting with Beta 3, stop playback and open **Audio settings → Check for updates**. Tap **Download & install** when a newer release appears. If Android asks you to allow this source, grant permission and return to Layerplay to retry. Android asks for confirmation before it updates the app. The installer checks the checksum, Android package, version and signing certificate. The update check uses GitHub’s public releases API without credentials. From Beta 4 onward, reopen **Audio settings** after installation to confirm the installed beta number and full version.
 
 ## Play a loop
 
