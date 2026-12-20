@@ -27,6 +27,7 @@ class LayerplayRoutingModule : Module() {
   private val manager get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private var mic: Capture? = null
   private var player: AudioTrack? = null
+  @Volatile private var monitor: LayerMonitor? = null
   private var playingUri = ""
 
   private fun devices(input: Boolean) =
@@ -49,6 +50,11 @@ class LayerplayRoutingModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("LayerplayRouting")
+    Function("betaVersion") { BetaUpdates.version(context) }
+    Function("requestInstallSource") { BetaUpdates.requestSource(context) }
+    AsyncFunction("installBeta") { digest: String, version: String ->
+      BetaUpdates.install(context, digest, version)
+    }
     Function("inputs") { devices(true).map { it.describe() } }
     Function("outputs") { devices(false).map { it.describe() } }
     Function("current") {
@@ -73,7 +79,15 @@ class LayerplayRoutingModule : Module() {
     }
     Function("closeMic") { uri: String -> closeCapture(uri) }
     AsyncFunction("play") { uri: String, uid: String, loop: Boolean -> startPlayer(uri, uid, loop) }
+    AsyncFunction("playLayers") { uri: String, uid: String, intro: Int, first: Int ->
+      startPlayer(uri, uid, false, intro, first)
+    }
+    Function("align") { uri: String, frame: Int ->
+      if (uri == playingUri) monitor?.origin = frame
+      Unit
+    }
     Function("position") { uri: String ->
+      if (uri == playingUri) monitor?.failure?.let { throw it }
       if (uri == playingUri) (player?.playbackHeadPosition ?: 0).toDouble() / RATE else 0.0
     }
     Function("stop") { uri: String -> stopPlayer(uri) }
@@ -119,25 +133,34 @@ class LayerplayRoutingModule : Module() {
   }
 
   @Synchronized
-  private fun startPlayer(uri: String, uid: String, loop: Boolean) {
+  private fun startPlayer(uri: String, uid: String, loop: Boolean, intro: Int? = null, first: Int = 0) {
     stopPlayer(playingUri)
     // Input is always the mono PCM16 WAV from Layerplay's own encoder.
     val bytes = File(requireNotNull(Uri.parse(uri).path)).readBytes()
     val size = bytes.size - 44
+    val bufferSize = if (intro == null) size else maxOf(8192,
+      AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2)
     val track = AudioTrack.Builder()
       .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
       .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
         .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-      .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(size).build()
+      .setTransferMode(if (intro == null) AudioTrack.MODE_STATIC else AudioTrack.MODE_STREAM)
+      .setBufferSizeInBytes(bufferSize).build()
     try {
       select(track, false, uid)
-      check(track.write(bytes, 44, size) == size) { "Unable to load loop." }
+      if (intro == null) check(track.write(bytes, 44, size) == size) { "Unable to load loop." }
       if (loop) check(track.setLoopPoints(0, size / 2, -1) == AudioTrack.SUCCESS) { "Unable to loop playback." }
+      if (intro != null) {
+        require(intro in 0 until size / 2 && first in 0 until size / 2)
+        monitor = LayerMonitor(track, bytes, requireNotNull(mic).file, intro, first)
+      }
       track.play()
       player = track
       playingUri = uri
     } catch (error: Throwable) {
+      monitor?.close()
+      monitor = null
       track.release()
       throw error
     }
@@ -146,13 +169,15 @@ class LayerplayRoutingModule : Module() {
   @Synchronized
   private fun stopPlayer(uri: String) {
     if (uri != playingUri) return
+    monitor?.close()
+    monitor = null
     player?.release()
     player = null
     playingUri = ""
   }
 }
 
-private class Capture(val record: AudioRecord, private val file: File) {
+private class Capture(val record: AudioRecord, val file: File) {
   val uri = Uri.fromFile(file).toString()
   val peak = java.util.concurrent.atomic.AtomicInteger(0)
   @Volatile private var running = true

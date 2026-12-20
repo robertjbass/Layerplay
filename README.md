@@ -2,17 +2,23 @@
 
 A multitrack guitar looper for iPhone, Android and the web. The first version uses React Native, TypeScript and Expo SDK 58. [The earlier plan](LOOPER-PLAN.md) outlines future development, including a dedicated native engine.
 
+## Install the Android beta
+
+Open [GitHub Releases](https://github.com/robertjbass/Layerplay/releases) on your Android phone. Sign in with an account that has repository access while the project is private. Open the newest Android beta and download **Layerplay-Beta.apk** under **Assets**. Install over your existing beta to keep your projects. Allow microphone access when you record. The installed app works offline.
+
+Starting with Beta 2, stop playback and open **Audio settings → Check for updates**. With a private repository, **Open releases** takes you to GitHub for sign-in and download. For a public repository, the beta can find a newer signed release, download it on request and open Android’s installer. Android may ask you to allow this source. Return to Layerplay and tap **Download & install** again after granting permission. Android always asks for confirmation. No GitHub token is bundled with the app.
+
 ## Play a loop
 
 Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, wait for four clicks, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
 
-The active track displays a [rolling waveform](docs/layering-preview.png) from the microphone during recording. Layerplay requests that the display stay awake through count-in, recording and layering. Finishing or canceling releases that request. Keep the app in the foreground. Locking the phone manually or switching apps can still interrupt a take.
+The active track displays a [rolling waveform](docs/layering-preview.png) from the microphone during recording. Layerplay requests that the display stay awake through count-in, recording, layering, trim preview and playback. Pause or stop to release the request. Keep the app in the foreground. Locking the phone manually or switching apps can still interrupt a take.
 
 **Pause** holds the playhead while you change levels or mutes. **Resume** continues at that position. **Stop** resets playback to the start.
 
 ### Customize the session
 
-1. Open the project in a compatible Expo Go client on the same Wi-Fi as the development computer. For a desktop mic, use the browser preview on localhost.
+1. Open Layerplay Beta on your phone or use the browser preview on localhost. For development previews, see [Local development](#local-development).
 2. Connect an interface before recording, or try the built-in microphone. Tap the sliders in the top right for **Audio settings**, then **Find audio devices** where available. Allow microphone access. Expo Go on Android uses the system recording route.
 3. Tap the mode or tempo to open [Loop setup](docs/setup-preview.png). The separate metronome button cycles **Off → Visual → Audio → Off** before a take or during playback. During recording it locks until you finish or cancel. For **Preset**, pick a tempo and one, two or four bars. For **Freeform**, see the live controls below. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
 4. New loops start in **Visual** mode. After the count-in, the beat pulses silently. **Audio** keeps that pulse and adds your chosen sound during rehearsal and recording. Tap **Play** to rehearse before recording. Stop playback to change tempo or length. **Off** removes the ongoing pulse and click. Once you have a take, playback shows loop progress without a metronome. Trim preview and WAV export also omit the live click. A click captured by the microphone will still be audible.
@@ -37,7 +43,7 @@ Each loop has a version 1 JSON manifest that points to immutable 48 kHz mono Flo
 
 Before recording, tap the BPM in the top row. In **Loop setup**, tap the tempo number to type a value from 60 to 180 BPM, or press **Tap tempo** on several beats to average the last four intervals. Pause for more than a second to start a new pattern. Use **−** and **+** for single-BPM adjustments. **Preview** plays four beats. Changing BPM during the preview restarts it at the new tempo. Closing setup stops the preview. Your recording metronome setting stays unchanged.
 
-In **Loop setup → Audio**, choose **Click** or [**Bass**](docs/bass-preview.png). Bass plays a low quarter note on each beat, with a stronger first beat. Select any of the twelve pitches, starting with A. The selected note also plays during the count-in and tempo preview in Audio mode. Click remains the default. The loop stores your sound choice. Normal playback and export use the recorded tracks alone.
+In **Loop setup → Audio**, choose **Click** or [**Bass**](docs/bass-preview.png). Bass plays a low quarter note on each beat, with a stronger first beat. Select any of the twelve pitches, starting with A. The selected note also plays during the count-in and tempo preview in Audio mode. Click remains the default. Adjust **Metronome volume** from 0% to 300% in 25% steps. Use **Preview** to hear the level. This controls the count-in, rehearsal and recording guide. Calibration uses its own reference level. The loop stores your sound and volume. Normal playback and export use the recorded tracks alone.
 
 During count-in and your first Freeform take the pointer covers one bar per turn. After the first take a turn represents the entire loop. During rehearsal and recording with **Visual** or **Audio** on, an inner ring pulses every beat, with a stronger accent on beat one. [The numbers](docs/beat-preview.png) cycle around the button every bar, starting with 1 at the top, 2 on the right, 3 at the bottom and 4 on the left. The count restarts when the loop wraps, even for partial bars. Reduced motion keeps the active number steady.
 
@@ -50,13 +56,25 @@ Before recording, use **Loop setup** to change the transition, metronome and opt
 | **Play first** (default) | Play the phrase repeatedly. | Tap **Layer** at any point to start adding a part. Tap **Finish** to keep it and return to playback. |
 | **Layer immediately** | Play the phrase and start capturing the second track automatically. | Tap **Finish** to keep that track. Use **Layer** to add more. |
 
-The first loop sets the timing for every layer. If you play across the end, recording wraps to the beginning. Several passes recorded before the next **Finish** combine into one new track, audible after committing it. You can mute it or undo it independently. The next available empty track is reused before creating another. Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass. Trim opens from track details and starts in Fine mode.
+### Choose what happens at the loop boundary
+
+Once you have a phrase, tap the [green button above the dial](docs/layering-preview.png) to cycle through the following options. You can switch during a layer. The choice takes effect at the next loop boundary. It is independent of the transition from the very first Freeform phrase.
+
+| Button | What happens when the backing repeats |
+| --- | --- |
+| **Play only** | Keep the completed layer and continue playback with recording off. This is the Preset default. |
+| **Overdub** | Keep adding performances to the same track. This is the Freeform default. |
+| **New track** | Record the next pass on a separate track. Empty tracks are reused before another is added. |
+
+A manually triggered count-in runs once. **Finish** keeps the partial pass and goes back to playback. **Cancel** drops the current partial pass. Completed passes save as you go. **Undo** after an overdub removes the grouped overdub. A new-track pass can be muted or undone separately. In Preset, use **Add track** to arm a new layer. Explicitly replacing an existing take still records once.
+
+Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass. Trim opens from track details and starts in Fine mode.
 
 Freeform is limited by available memory and recording storage. It is intended for short musical phrases. When the platform makes live PCM available, Layer immediately keeps the microphone running through the handoff. If a device requires a finalized WAV, the capture restarts for the new layer, which may introduce a gap. The browser tests verify both transitions with synthetic input. Check timing on the intended phone before using it live.
 
 ### Trim a take
 
-Tap the recorded track and choose **Trim loop**. [Play](docs/trim-preview.png) repeats your selection. **Hear join** begins near the end so you can hear it wrap around. If the entire mix is muted or turned down, preview temporarily solos this track. **Apply trim** commits the selection. Closing without applying discards the draft.
+Tap the recorded track and choose **Trim loop**. Tap the waveform or drag the **Scrub** bar to start listening at that position. Scrubbing never changes the selection. Dragging the waveform while zoomed pans the view. [Play](docs/trim-preview.png) repeats your selection. **Hear join** begins near the end so you can hear it wrap around. If the entire mix is muted or turned down, preview temporarily solos this track. **Apply trim** commits the selection. Closing without applying discards the draft.
 
 - If a Freeform selection runs slightly past a full 4/4 bar, [**Smooth to bar**](docs/smooth-preview.png) offers to fade the extra audio over the opening. The suggested length uses the selected tempo and start point. The overage must be at most one beat and no more than half a second. At 96 BPM, a 30.21-second take can repeat every 30 seconds with a 210 ms overlap. Use **Hear join** to compare before applying. Moving a trim point clears the overlap.
 - Tap **Start** or **End**, then use **+** and **−** to [zoom up to 32×](docs/trim-zoom.png). Drag the waveform to pan or tap **Fit** to see the whole recording. Zoom does not change the trim points.
@@ -66,7 +84,7 @@ The shared loop range affects playback, WAV export and the next recording. This 
 
 ### Stop early
 
-In Preset, the selected bar count is the automatic cutoff. **Finish** keeps what you played. **Cancel** discards the current take. Finishing the first track early sets the loop length. Finishing another track early leaves silence through the end of the existing loop.
+In Preset, the selected bar count sets the cutoff for the first take. **Finish** keeps what you played. **Cancel** discards the current take. Finishing the first track early sets the loop length. Finishing another track early leaves silence through the end of the existing loop.
 
 In supported browsers, **Audio settings → Hands-free stop** lets you opt into “stop loop” during recording. This needs an installed US English [local speech recognizer](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally). No cloud fallback or language download is used. The chosen mic must hear the command, so a direct guitar-only input may not work. Speech can end up in the take. Trim the track to remove it.
 
@@ -98,13 +116,20 @@ A positive offset advances late takes. A negative one delays early takes. The es
 - All takes share a single frame length. A prepared WAV supplies the mobile count-in and backing. Playback is rendered as a single loop. There can be a pause when committing a take or changing the mix. Each track holds one take. The MVP cannot guarantee gapless live performance on every device.
 - Web capture uses an AudioWorklet. Native capture uses Expo’s iOS PCM recorder and Android PCM stream in Expo Go. The installed Android build uses AudioRecord and AudioTrack for device selection. Recording, mixing and export run locally. No account, cloud storage or upload service is part of the app.
 
-## Run again
+## Local development
 
-Use a current Node version with TypeScript stripping support (tested with Node 25). From this folder run `npm ci` on a fresh checkout, then `npm start -- --go --lan`. Scan the terminal QR with the iPhone Camera or the Android Expo Go scanner. Use only a trusted network. The QR depends on the computer's address and the running server. If Expo Go reports an SDK mismatch, use an SDK 58 compatible client or a development build. See [Expo's guidance](https://docs.expo.dev/troubleshooting/expo-go-version-mismatch/).
+Use Node 24 (see `.nvmrc`) and npm. The lockfile pins dependencies. No account keys or environment file are required to run the looper locally.
+
+```sh
+npm ci
+npm start -- --go --lan
+```
+
+Scan the terminal QR with the iPhone Camera or the Android Expo Go scanner. Use only a trusted network. The QR depends on the computer's address and the running server. If Expo Go reports an SDK mismatch, use an SDK 58 compatible client or a development build. See [Expo's guidance](https://docs.expo.dev/troubleshooting/expo-go-version-mismatch/).
 
 For desktop web, run `npm run web` and open the localhost address. A phone browser on a plain HTTP LAN address generally [cannot request a microphone](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). Use the native client on the phone.
 
-For native routing, use a [custom Expo build](https://docs.expo.dev/develop/development-builds/introduction/) with the local module under `modules/layerplay-routing`. Use `npx expo run:ios --device` with Xcode and signing, or `npx expo run:android --device` with Android SDK and JDK installed. Rebuild the app when changing native code. JavaScript bundles alone cannot install the module. Both native routing paths still need compilation and testing with real devices.
+For native routing, use a [custom Expo build](https://docs.expo.dev/develop/development-builds/introduction/) with the local module under `modules/layerplay-routing`. Use `npx expo run:ios --device` with Xcode and signing, or `npx expo run:android --device` with Android SDK and JDK installed. Rebuild the app when changing native code. JavaScript bundles alone cannot install the module. The Android beta workflow compiles the local module. Test input selection, playback and latency on real phones. The iOS routing path still needs native build and device validation.
 
 ## Checks
 
@@ -124,3 +149,12 @@ Open a pull request to `main` for each change. GitHub Actions type-checks the pr
 Every push to `main` builds a signed APK for ARM Android phones. You can also run **Android beta** manually from Actions. Download the **Layerplay-Android-Beta** artifact from a successful run, unzip it and open **Layerplay-Beta.apk** on your phone. For a tagged private prerelease, download the APK directly from its GitHub release page while signed in. The beta does not require Expo Go or a development server.
 
 The beta uses `app.layerplay.looper.beta` and separate storage. Export important mixes in Expo Go before switching. Install updates over the existing beta to keep local sessions. Uninstalling deletes local data. The test signing key is stored as the repository secret `ANDROID_BETA_KEYSTORE`. Keep the original key for updates and use a separate signing identity for production. Neither workflow submits to a public store.
+
+### Cut a private beta
+
+1. Set the next version in `src/updates.ts` using the format `0.1.0-beta.N`. The Android workflow sets this version name, a monotonically increasing workflow run number and the beta-only installation permission. The regular store configuration omits this permission.
+2. Run the checks above, open a pull request and verify the native build. Merge the tested changes to main, then check the **Android beta** workflow on the merge commit.
+3. Verify the APK with Android build tools (`apksigner verify --verbose --print-certs`). Compare the signing certificate with the prior published beta, check the package name and verify the downloaded file matches the build’s SHA-256 digest.
+4. Create an annotated tag on the exact build commit, such as `v0.1.0-beta.2`. Push the tag and attach the signed APK as `Layerplay-Beta.apk` to a GitHub prerelease. Confirm the published asset digest. The update check reads published beta tags and skips drafts, missing digests and older versions.
+
+Keep the beta keystore backed up securely outside the working tree. Never commit credentials, generated binaries or recordings. Native project folders at the repository root are regenerated by Expo. The Kotlin and Swift source under `modules/layerplay-routing` belongs in Git.

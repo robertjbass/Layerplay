@@ -4,6 +4,10 @@ export type Take = AudioPair & { source?: AudioPair; from?: number; overlap?: nu
 export type Region = { from: number; to: number; overlap?: number }
 export type Track = { take?: Take; muted: boolean; gain: number }
 export type Device = { uid: string; name: string }
+export type LayerPlayback = Playback & {
+  align?(frame: number): void
+  refresh?(audio: Float32Array): Promise<void>
+}
 export type Playback = { stop(): void; time(): number }
 export type Input = {
   level(): number
@@ -12,6 +16,7 @@ export type Input = {
   name: string
   close(): void
   time(): number
+  readFrames?(from: number, count: number): Promise<Float32Array>
   snapshot(): Promise<Float32Array>
   finish(): Promise<Float32Array>
 }
@@ -131,6 +136,8 @@ export function beatSpan(length: number, bpm: number, bars: number) {
   return Math.abs(beats - Math.round(beats)) < 0.0001 ? Math.round(beats) : beats
 }
 
+export const passModes = ['Play only', 'Overdub', 'New track'] as const
+export type PassMode = (typeof passModes)[number]
 export type Metronome = 'Off' | 'Visual' | 'Audio'
 export const bassNotes = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'] as const
 export type BeatSound = 'Click' | (typeof bassNotes)[number]
@@ -165,6 +172,7 @@ export function monitor(
   bars: number,
   mode: Metronome,
   sound: BeatSound = 'Click',
+  volume = 1,
 ) {
   const output = backing.length ? backing.slice() : new Float32Array(frames(bpm, bars))
   if (mode !== 'Audio') return output
@@ -178,7 +186,7 @@ export function monitor(
       const pulse = bass
         ? bass[i] * (beat % 4 === 0 ? 1 : 0.82) * Math.min(1, (length - 1 - i) / 128)
         : 0.26 * Math.sin((2 * Math.PI * pitch * i) / RATE) * Math.exp(-i / 420)
-      output[offset + i] = Math.max(-1, Math.min(1, output[offset + i] + pulse))
+      output[offset + i] = Math.max(-1, Math.min(1, output[offset + i] + pulse * volume))
     }
   }
   return output
@@ -192,6 +200,7 @@ export function guide(
   mode: Metronome = 'Off',
   countIn = true,
   sound: BeatSound = 'Click',
+  volume = 1,
 ) {
   const count = countIn ? frames(bpm, 1) : 0
   const length = backing.length || frames(bpm, bars)
@@ -199,12 +208,12 @@ export function guide(
   const countStart = learn ? length : 0
   const start = countStart + count
   const samples = new Float32Array(start + length + RATE)
-  const backingPass = monitor(backing, bpm, bars, mode, sound)
+  const backingPass = monitor(backing, bpm, bars, mode, sound, volume)
   // Listen first so beat four of the count-in always leads into the take.
   if (learn) samples.set(backingPass)
   if (count)
     samples.set(
-      monitor(new Float32Array(), bpm, 1, 'Audio', mode === 'Audio' ? sound : 'Click'),
+      monitor(new Float32Array(), bpm, 1, 'Audio', mode === 'Audio' ? sound : 'Click', volume),
       countStart,
     )
   samples.set(backingPass, start)

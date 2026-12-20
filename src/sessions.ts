@@ -1,6 +1,8 @@
 import {
   RATE,
   bassNotes,
+  passModes,
+  type PassMode,
   type BeatSound,
   loopRegion,
   sourceLength,
@@ -22,6 +24,8 @@ export type Session = {
   bars: number
   mode: Metronome
   sound?: BeatSound
+  guideVolume?: number
+  passMode?: PassMode
   freeform: boolean
   immediate: boolean
   freeCount: boolean
@@ -81,6 +85,9 @@ function validate(m: Manifest, file: string) {
     m.bpm > 180 ||
     ![1, 2, 4].includes(m.bars) ||
     !['Audio', 'Visual', 'Off'].includes(m.mode) ||
+    (m.passMode !== undefined && !passModes.includes(m.passMode)) ||
+    (m.guideVolume !== undefined &&
+      (!Number.isFinite(m.guideVolume) || m.guideVolume < 0 || m.guideVolume > 3)) ||
     (m.sound !== undefined && m.sound !== 'Click' && !bassNotes.includes(m.sound)) ||
     ![m.freeform, m.immediate, m.freeCount, m.presetCount, m.reduce].every((b) => typeof b === 'boolean') ||
     !Array.isArray(m.tracks) ||
@@ -160,6 +167,8 @@ export class SessionStore {
       bars,
       mode,
       ...(m.sound && { sound: m.sound }),
+      ...(m.guideVolume !== undefined && { guideVolume: m.guideVolume }),
+      ...(m.passMode && { passMode: m.passMode }),
       freeform,
       immediate,
       freeCount,

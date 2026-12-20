@@ -32,8 +32,11 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
+          import { betaVersion } from './src/updates.ts';
           const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
           config.expo.name = 'Layerplay Beta';
+          config.expo.version = betaVersion;
+          config.expo.android.permissions = ['android.permission.REQUEST_INSTALL_PACKAGES'];
           config.expo.android.package += '.beta';
           config.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
           fs.writeFileSync('app.json', JSON.stringify(config));
@@ -62,8 +65,12 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk
           "$signer" verify --verbose --print-certs Layerplay-Beta.apk
           unzip -l Layerplay-Beta.apk | grep assets/index.android.bundle
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging Layerplay-Beta.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='app.layerplay.looper.beta'" "$RUNNER_TEMP/badging.txt"
+          grep -F 'android.permission.RECORD_AUDIO' "$RUNNER_TEMP/badging.txt"
+          grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/badging.txt"
           sha256sum Layerplay-Beta.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Layerplay-Android-Beta
           path: Layerplay-Beta.apk
