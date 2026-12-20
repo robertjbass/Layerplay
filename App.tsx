@@ -880,6 +880,7 @@ function Studio() {
   const trim = (index: number) => {
     l.stop()
     l.select(index)
+    l.note('')
     open('trim')
   }
   return (
@@ -1233,7 +1234,7 @@ function Studio() {
       <Modal visible={!!panel} transparent onRequestClose={dismiss} animationType="none">
         <View style={[s.center, { backgroundColor: '#050506ba', flex: 1, padding: 16 }]}>
           <Pressable accessibilityLabel="Dismiss" onPress={dismiss} style={StyleSheet.absoluteFill} />
-          <View style={[s.modal, panel === 'trim' && { maxWidth: 590 }]}>
+          <View style={[s.modal, panel === 'trim' && { maxWidth: 590, maxHeight: '97%', padding: 14 }]}>
             <View style={s.between}>
               <Text style={[s.main, { fontSize: 22 }]}>
                 {panel === 'welcome' || panel === 'library'
@@ -1274,6 +1275,7 @@ function Studio() {
                   progress={l.clock.fraction}
                   reduce={l.reduce}
                   stop={l.stop}
+                  message={l.message}
                   preview={l.previewTrim}
                   apply={(range) => {
                     open(null)

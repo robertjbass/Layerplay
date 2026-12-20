@@ -74,6 +74,7 @@ try {
   await click('Track 1 options')
   await click('Trim loop')
   await page.waitForTimeout(330)
+  await click('Restore full loop')
   const handle = page.locator('[aria-label="Start handle"]')
   const box = await handle.boundingBox()
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -81,12 +82,76 @@ try {
   await page.mouse.move(box.x + box.width / 2 + 39, box.y + box.height / 2, { steps: 10 })
   await page.mouse.up()
   await page.getByText('0.63s', { exact: true }).waitFor({ timeout: 2000 })
-  await click('Toggle beat snap')
+  await click('Snap Fine')
   await click('Start earlier')
   await page.getByText('0.61s', { exact: true }).waitFor({ timeout: 2000 })
   await click('Start later')
-  await click('Toggle beat snap')
+  await click('Snap Beat')
+  for (let i = 0; i < 3; i++) await click('End earlier')
+  await click('Focus End')
+  await click('Zoom in')
+  await click('Zoom in')
+  await click('Zoom in')
+  await page.getByText('8×').waitFor()
+  await click('Snap Fine')
+  await page.getByText('Fine · 1 ms').waitFor()
   await click('End earlier')
+  await page.getByText('3.124s').waitFor()
+  await click('End later')
+  await page.screenshot({ path: join(tmpdir(), 'layerplay-zoom.png') })
+  await click('Preview loop join')
+  await button('Stop preview').waitFor()
+  await page.waitForTimeout(320)
+  await page.screenshot({ path: join(tmpdir(), 'layerplay-join.png') })
+  await click('Stop preview')
+  const end = page.locator('[aria-label="End handle"]')
+  const position = await end.boundingBox()
+  const touch = await page.context().newCDPSession(page)
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  const move = (type, dx) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints:
+        type === 'touchEnd'
+          ? []
+          : [{ x: position.x + position.width / 2 + dx, y: position.y + position.height / 2 }],
+    })
+  await move('touchStart', 0)
+  await move('touchMove', -28)
+  await page.waitForTimeout(160)
+  const drag = (await end.boundingBox()).x
+  assert.ok(drag < position.x - 20, 'Handle should move during drag')
+  await move('touchMove', -26)
+  await move('touchEnd', 0)
+  await page.waitForTimeout(120)
+  assert.ok(Math.abs((await end.boundingBox()).x - drag) < 0.1, 'Finger lift should not move handle')
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  await click('Snap Beat')
+  await click('End later')
+  await page.getByText('3.125s').waitFor()
+  await click('Zoom in')
+  await click('Zoom in')
+  await page.getByText('32×').waitFor()
+  await click('Focus Start')
+  await handle.waitFor()
+  const wave = await page.locator('[aria-label="Waveform"]').boundingBox()
+  const x = wave.x + wave.width * 0.7,
+    y = wave.y + wave.height * 0.6
+  const atStart = (await handle.boundingBox()).x
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 45, y, { steps: 6 })
+  await page.mouse.up()
+  await page.waitForTimeout(140)
+  assert.ok(
+    Math.abs((await handle.boundingBox()).x - atStart - 45) < 1,
+    'Pan waveform without shifting trim point',
+  )
+  await page.getByText('0.625s', { exact: true }).waitFor()
+  await click('Fit waveform')
+  await click('Snap Note')
+  await page.getByText('Snap to detected note starts').waitFor()
+  await click('Snap Beat')
   await click('Preview trim')
   await page.waitForTimeout(625)
   await page.screenshot({ path: join(tmpdir(), 'layerplay-grid.png') })
@@ -96,7 +161,9 @@ try {
   await click('Export WAV')
   const bytes = fs.readFileSync(await (await downloaded).path())
   assert.equal(bytes.length, 44 + 2 * 4 * 30000)
-  console.log('Verified simulated voice stop, handle drag, fine adjust, beat snap, preview and 4-beat WAV.')
+  console.log(
+    'Verified simulated voice stop, finger lift, 32x zoom, 1ms nudge, beat and note options, join playback and 4-beat WAV.',
+  )
 } catch (e) {
   const page = browser.contexts()[0].pages()[0]
   console.log(await page.locator('body').innerText())

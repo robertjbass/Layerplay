@@ -204,11 +204,17 @@ export function useLooper() {
     note(error instanceof Error ? error.message : 'Audio unavailable. Check your input.')
   }
 
-  async function listen(next = tracks, reduction = reduce, preserve = false, metronome = mode) {
+  async function listen(
+    next = tracks,
+    reduction = reduce,
+    preserve = false,
+    metronome = mode,
+    startAt = 0,
+  ) {
     const range = loopRegion(next, fullLength)
     const seconds = (range.to - range.from) / RATE
     const beatCount = beatSpan(range.to - range.from, bpm, bars)
-    const position = preserve && output.current ? output.current.time() % seconds : 0
+    const position = preserve && output.current ? output.current.time() % seconds : startAt
     stop()
     const id = generation.current
     if (!next.some((t) => t.take) && metronome === 'Off') return
@@ -503,8 +509,16 @@ export function useLooper() {
     if (!available) note('Voice stop needs a browser with installed on-device US English recognition.')
     setVoice(available)
   }
-  function previewTrim(range: Region) {
-    void listen(trimLoop(tracks, range), reduce, false, 'Off')
+  function previewTrim(range: Region, join = false) {
+    note('')
+    const duration = (range.to - range.from) / RATE
+    const from = join ? duration - Math.min(1, duration / 2) : 0
+    const preview = trimLoop(tracks, range)
+    if (!preview.some((t) => t.take && !t.muted && t.gain > 0)) {
+      preview[selected] = { ...preview[selected], muted: false, gain: 1 }
+      note('Mix is silent. Previewing just this track.')
+    }
+    void listen(preview, reduce, false, 'Off', from)
   }
   function applyTrim(range: Region) {
     const next = trimLoop(tracks, range)

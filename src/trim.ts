@@ -1,0 +1,85 @@
+import { RATE, type Region } from './audio.ts'
+
+export type Snap = 'Fine' | 'Beat' | 'Note'
+export type Edge = keyof Region
+export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
+// Compare short-term peaks with a decaying envelope so sustained notes
+// don't produce a chain of false attacks. Return source-frame positions.
+export function noteStarts(pcm: Float32Array) {
+  const hop = Math.round(RATE * 0.005)
+  const peaks = new Float32Array(Math.ceil(pcm.length / hop))
+  let max = 0
+  for (let i = 0; i < pcm.length; i++) {
+    const j = Math.floor(i / hop)
+    peaks[j] = Math.max(peaks[j], Math.abs(pcm[i]))
+    max = Math.max(max, peaks[j])
+  }
+  const threshold = Math.max(0.001, max * 0.055)
+  const hits: number[] = []
+  let envelope = 0
+  for (let i = 0; i < peaks.length; i++) {
+    const p = peaks[i]
+    if (p > threshold && p > envelope * 1.75 && i * hop - (hits.at(-1) ?? -RATE) >= RATE * 0.065) {
+      let start = i * hop
+      while (start > Math.max(0, (i - 2) * hop) && Math.abs(pcm[start - 1]) > threshold * 0.35) start--
+      while (start < (i + 1) * hop && Math.abs(pcm[start]) < threshold * 0.35) start++
+      hits.push(start)
+    }
+    envelope = Math.max(envelope * 0.92, p)
+  }
+  return hits
+}
+
+export function windowAt(total: number, zoom: number, focus: number, anchor = 0.5): Region {
+  const size = clamp(Math.round(total / zoom), 1, total)
+  const from = clamp(Math.round(focus - size * anchor), 0, total - size)
+  return { from, to: from + size }
+}
+
+// Keep one visible endpoint even if the other lies outside the zoom window.
+export function moveEdge(
+  draft: Region,
+  edge: Edge,
+  frame: number,
+  total: number,
+  step: number,
+  snap: Snap,
+  hits: number[],
+  dir = 0,
+): Region {
+  const min = Math.min(total, Math.round(RATE * 0.1))
+  const low = edge === 'from' ? 0 : draft.from + min
+  const high = edge === 'from' ? draft.to - min : total
+  const at = draft[edge]
+  let next = frame
+  if (snap === 'Beat') {
+    const grid = at / step
+    const n =
+      dir < 0
+        ? Math.ceil(grid - 0.0001) - 1
+        : dir > 0
+          ? Math.floor(grid + 0.0001) + 1
+          : Math.round(frame / step)
+    const first = Math.ceil((low - 0.5) / step),
+      last = Math.floor((high + 0.5) / step)
+    if ((dir < 0 && n < first) || (dir > 0 && n > last)) next = at
+    else if (!dir && frame >= total - 0.5 && edge === 'to') next = total
+    else if (first <= last) next = Math.round(clamp(n, first, last) * step)
+    else next = at
+    if (dir > 0 && edge === 'to' && n > last) next = total
+  }
+  if (snap === 'Note') {
+    let distance = Infinity
+    next = at
+    for (const hit of [0, ...hits, total]) {
+      if (hit < low || hit > high || (dir < 0 && hit >= at) || (dir > 0 && hit <= at)) continue
+      const d = Math.abs(hit - (dir ? at : frame))
+      if (d < distance) {
+        distance = d
+        next = hit
+      }
+    }
+  }
+  return { ...draft, [edge]: clamp(Math.round(next), low, high) }
+}

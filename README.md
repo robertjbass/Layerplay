@@ -44,7 +44,10 @@ Freeform is limited by available memory and recording storage. It is intended fo
 
 ### Trim a take
 
-Tap the recorded track and choose **Trim loop**. [See the waveform editor](docs/trim-preview.png). Its original waveform appears over a numbered beat grid. Drag the upper start handle or lower end handle, or use the arrows. **Snap to beat** moves in whole beats. Switch to **Fine** for 10 ms nudges. Preview the mix on repeat, then **Apply trim**. Closing without applying discards the edit.
+Tap the recorded track and choose **Trim loop**. [Play](docs/trim-preview.png) repeats your selection. **Hear join** begins near the end so you can hear it wrap around. If the entire mix is muted or turned down, preview temporarily solos this track. **Apply trim** commits the selection. Closing without applying discards the draft.
+
+- Tap **Start** or **End**, then use **+** and **−** to [zoom up to 32×](docs/trim-zoom.png). Drag the waveform to pan or tap **Fit** to see the whole recording. Zoom does not change the trim points.
+- Drag the upper start handle or lower end handle. **Fine** leaves the handles off-grid. Its arrows move 10 ms at 1× and 2×, 5 ms at 4× and 1 ms at 8× or higher. **Beat** moves to the tempo grid. **Note** follows detected attacks on the displayed track, indicated by dashed lines. Sustained notes, background noise and soft attacks can confuse detection. Use Fine to override it.
 
 The shared loop range affects playback, WAV export and the next recording. This keeps every layer aligned. **Full loop** restores the original range. A layer recorded after trimming has silence outside its recorded section. **Undo** reverses the latest edit. The bar selector describes the original maximum length. Trimming between beats can leave a partial beat before the loop restarts.
 
