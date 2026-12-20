@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { frames, guide, monitor } from '../src/audio.ts'
 import { addPass, readPass } from '../src/layers.ts'
-import { latestBeta, isNewer } from '../src/updates.ts'
+import { latestBeta, isNewer, releaseApi, releases } from '../src/updates.ts'
 
 test('only newer published betas with verifiable assets qualify, including prereleases', () => {
   const asset = { name: 'Layerplay-Beta.apk', state: 'uploaded', digest: 'sha256:' + 'b'.repeat(64) }
@@ -17,11 +17,31 @@ test('only newer published betas with verifiable assets qualify, including prere
   assert.equal(next.version, '0.1.0-beta.10')
   assert.equal(
     next.url,
-    'https://github.com/robertjbass/Layerplay/releases/download/v0.1.0-beta.10/Layerplay-Beta.apk',
+    'https://github.com/robertjbass/Layerplay-Releases/releases/download/v0.1.0-beta.10/Layerplay-Beta.apk',
   )
   assert.equal(latestBeta(releases, next.version), undefined)
   assert.ok(isNewer('1.0.0-beta.1', '0.9.0-beta.12'))
 })
+test('updater uses the public feed and ignores asset URLs from release metadata', () => {
+  const repo = 'robertjbass/Layerplay-Releases'
+  assert.equal(releaseApi, 'https://api.github.com/repos/' + repo + '/releases?per_page=100')
+  assert.equal(releases, 'https://github.com/' + repo + '/releases')
+  const asset = {
+    name: 'Layerplay-Beta.apk',
+    state: 'uploaded',
+    digest: 'sha256:' + 'a'.repeat(64),
+    browser_download_url: 'https://example.com/other.apk',
+  }
+  const feed = [{ tag_name: 'v0.1.0-beta.3', prerelease: true, assets: [asset] }]
+  assert.equal(
+    latestBeta(feed, '0.1.0-beta.2').url,
+    releases + '/download/v0.1.0-beta.3/Layerplay-Beta.apk',
+  )
+  assert.equal(latestBeta(feed, '0.1.0-beta.3'), undefined)
+  feed[0].tag_name = 'v0.1.0-beta.4'
+  assert.equal(latestBeta(feed, '0.1.0-beta.3').version, '0.1.0-beta.4')
+})
+
 test('overdub combines the same time slots without erasing prior passes or changing loop length', () => {
   const region = { from: 500, to: 5500 }
   const one = addPass(undefined, new Float32Array(3000).fill(0.2), 2000, region, 6500)

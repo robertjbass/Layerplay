@@ -9,6 +9,9 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      version: ${{ steps.configure.outputs.version }}
+      digest: ${{ steps.sign.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -29,6 +32,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck && npm test
       - name: Generate a separate Android beta app
+        id: configure
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
@@ -36,6 +40,7 @@ jobs:
           const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
           config.expo.name = 'Layerplay Beta';
           config.expo.version = betaVersion;
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + betaVersion + '\n');
           config.expo.android.permissions = ['android.permission.REQUEST_INSTALL_PACKAGES'];
           config.expo.android.package += '.beta';
           config.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
@@ -50,8 +55,10 @@ jobs:
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
             -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-      - name: Sign and verify private beta
+      - name: Sign and verify Android beta
+        id: sign
         env:
+          VERSION: ${{ steps.configure.outputs.version }}
           BETA_KEY: ${{ secrets.ANDROID_BETA_KEYSTORE }}
         run: |
           set -eu
@@ -69,10 +76,58 @@ jobs:
           grep -F "package: name='app.layerplay.looper.beta'" "$RUNNER_TEMP/badging.txt"
           grep -F 'android.permission.RECORD_AUDIO' "$RUNNER_TEMP/badging.txt"
           grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/badging.txt"
+          grep -F "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+          test "$(stat --format=%s Layerplay-Beta.apk)" -lt 100000000
           sha256sum Layerplay-Beta.apk
+          echo "digest=$(sha256sum Layerplay-Beta.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
         with:
           name: Layerplay-Android-Beta
           path: Layerplay-Beta.apk
           if-no-files-found: error
           retention-days: 14
+
+  distribute:
+    # The publisher has a clean runner and never checks out the app source.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: robertjbass/Layerplay-Releases
+          ref: main
+          path: distribution
+          ssh-key: ${{ secrets.LAYERPLAY_RELEASES_DEPLOY_KEY }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: Layerplay-Android-Beta
+          path: package
+      - name: Hand off the signed APK for a new version
+        working-directory: distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          tag="v$VERSION"
+          refs=$(git ls-remote origin "refs/tags/$tag" "refs/heads/incoming/$tag")
+          if [[ -n "$refs" ]]; then
+            echo "$tag already published or queued. Keeping the existing release."
+            exit 0
+          fi
+          apk=Layerplay-Beta.apk
+          test -f "../package/$apk" && test ! -L "../package/$apk"
+          cp "../package/$apk" "$apk"
+          test "$(sha256sum "$apk" | cut -d' ' -f1)" = "$DIGEST"
+          printf '%s\n' "$DIGEST" > SHA256.txt
+          git config user.name 'Layerplay Releases'
+          git config user.email 'robertjbass@users.noreply.github.com'
+          git add -- Layerplay-Beta.apk SHA256.txt
+          test "$(git diff --cached --name-only)" = "$(printf 'Layerplay-Beta.apk\nSHA256.txt')"
+          git commit -m "Stage signed Android beta $VERSION"
+          git push origin "HEAD:refs/heads/incoming/$tag"
