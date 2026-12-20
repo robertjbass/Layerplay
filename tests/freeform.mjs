@@ -59,6 +59,9 @@ try {
   }
   const anchor = await location('Record track 1')
   await shot('freeform')
+  await click('Loop setup')
+  await click('Disable count-in')
+  await click('Close')
   await click('Record track 1')
   await visible('Finish')
   assert.deepEqual(await location('Finish'), anchor)

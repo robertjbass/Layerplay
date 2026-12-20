@@ -4,7 +4,7 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 
 ## Play a loop
 
-Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
+Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, wait for four clicks, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
 
 ### Customize the session
 
@@ -12,7 +12,7 @@ Layerplay opens in **Freeform**. [See the performance screen](docs/performance-p
 2. Connect an interface before recording, or try the built-in microphone. Tap the sliders in the top right for **Audio settings**, then **Find audio devices** where available. Allow microphone access. Expo Go on Android uses the system recording route.
 3. Tap the row showing the mode, tempo and metronome to open [Loop setup](docs/setup-preview.png). For **Preset**, pick a tempo and one, two or four bars. For **Freeform**, see the live controls below. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
 4. Choose **Off**, **Visual** or **Audio** for the metronome. Visual lights the four beats silently. Audio clicks on each beat with a higher pitch on beat one. With either enabled, tap **Play** to rehearse even before recording. Stop playback to change tempo or length. The click is excluded from WAV export, though a microphone can pick it up from speakers.
-5. **4-beat count-in** defaults to off in Freeform and on in Preset. The app remembers each choice separately for the session. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
+5. **4-beat count-in** starts on in both Freeform and Preset. In Freeform, only the first take gets the count-in. The app remembers each choice separately for the session. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
 6. Preset starts with one track. Tap **Add track** to create and arm a new one, then tap **Record**. Use the cross to remove an empty track. Clear all returns the session to one empty track.
 7. Tap a recorded waveform or track number to open trim, volume, replace and clear. Tap an empty track to arm it. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
 8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. Wait for **Saved** before closing the app. Export creates a separate mix for sharing.

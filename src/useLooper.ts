@@ -48,7 +48,7 @@ export function useLooper() {
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
   const [mode, setMode] = useState<Metronome>('Off')
-  const [freeCount, setFreeCount] = useState(false)
+  const [freeCount, setFreeCount] = useState(true)
   const [presetCount, setPresetCount] = useState(true)
   const countIn = freeform ? freeCount : presetCount
   const setCountIn = freeform ? setFreeCount : setPresetCount
@@ -123,7 +123,7 @@ export function useLooper() {
     setMode(state?.mode ?? 'Off')
     setFreeform(state?.freeform ?? true)
     setImmediate(state?.immediate ?? false)
-    setFreeCount(state?.freeCount ?? false)
+    setFreeCount(state?.freeCount ?? true)
     setPresetCount(state?.presetCount ?? true)
     setReduce(state?.reduce ?? false)
   })
