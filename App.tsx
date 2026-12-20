@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useState } from 'react'
+import React, { memo, useMemo, useState, useRef } from 'react'
 import {
   Modal,
   Platform,
@@ -12,7 +12,7 @@ import {
   type ViewStyle,
   type StyleProp,
 } from 'react-native'
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFonts } from 'expo-font'
 import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold'
 import { SpaceGrotesk_500Medium } from '@expo-google-fonts/space-grotesk/500Medium'
@@ -22,14 +22,12 @@ import {
   Check,
   ChevronRight,
   Download,
-  Ellipsis,
-  Mic,
+  ChevronDown,
   Metronome,
   Minus,
   Play,
   Plus,
   SlidersHorizontal,
-  Scissors,
   Square,
   Trash2,
   Undo2,
@@ -171,28 +169,32 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
                   : label + ' track ' + (l.selected + 1)
           }
           style={{
-            width: size * 0.475,
-            height: size * 0.475,
+            width: size * 0.605,
+            height: size * 0.605,
             borderRadius: size,
             backgroundColor: color,
             gap: 6,
           }}
         >
-          {l.busy ? (
+          {recording ? (
+            <Square size={size * 0.128} color={ink} fill={ink} />
+          ) : l.busy ? (
             <Text style={{ fontFamily: bold, color: ink, fontSize: size * 0.12, lineHeight: size * 0.135 }}>
-              {phase === 'Count in' ? beat : recording ? '●' : '···'}
+              {phase === 'Count in' ? beat : '···'}
             </Text>
+          ) : label === 'Layer' ? (
+            <Plus color={ink} size={size * 0.16} strokeWidth={3} />
           ) : (
             <View
               style={{
-                width: size * 0.118,
-                height: size * 0.118,
+                width: size * 0.135,
+                height: size * 0.135,
                 borderRadius: size,
                 backgroundColor: ink,
               }}
             />
           )}
-          <Text style={{ color: ink, fontFamily: bold, fontSize: Math.max(size * 0.065, 13) }}>
+          <Text style={{ color: ink, fontFamily: bold, fontSize: Math.max(size * 0.083, 13) }}>
             {label}
           </Text>
         </Btn>
@@ -447,16 +449,197 @@ function AudioSetup({ l }: { l: Looper }) {
   )
 }
 
+function LoopSetup({ l }: { l: Looper }) {
+  const { width } = useWindowDimensions()
+  const locked = l.filled || l.busy || l.playing
+  return (
+    <>
+      <View style={[s.row, { backgroundColor: '#1c1d20', padding: 4, borderRadius: 13 }]}>
+        {['Freeform', 'Preset'].map((title, i) => (
+          <Btn
+            key={title}
+            label={title}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              borderRadius: 10,
+              backgroundColor: l.freeform === !i ? '#3c3d43' : 'transparent',
+            }}
+            disabled={locked && l.freeform !== !i}
+            action={() => l.changeFlow(!i)}
+          >
+            <Text style={[s.main, { fontSize: 15, color: l.freeform === !i ? white : dim }]}>{title}</Text>
+          </Btn>
+        ))}
+      </View>
+      <View style={[s.settings, { gap: 6, paddingVertical: 5 }]}>
+        <View style={s.between}>
+          <Text style={[s.body, { marginLeft: 10 }]}>Tempo</Text>
+          <Step
+            value={l.bpm}
+            min={60}
+            max={180}
+            step={1}
+            unit="BPM"
+            action={l.changeTempo}
+            disabled={locked}
+          />
+        </View>
+        {!l.freeform && (
+          <View style={[s.row, { gap: 6, justifyContent: 'center' }]}>
+            {[1, 2, 4].map((n) => (
+              <Btn
+                key={n}
+                label={n + (n === 1 ? ' bar' : ' bars')}
+                action={() => l.changeLength(n)}
+                disabled={locked && l.bars !== n}
+                style={{
+                  width: 44,
+                  height: 40,
+                  borderRadius: 9,
+                  backgroundColor: l.bars === n ? '#404146' : 'transparent',
+                }}
+              >
+                <Text style={s.main}>{n}</Text>
+              </Btn>
+            ))}
+            <Text style={[s.caption, { marginHorizontal: 6 }]}>bars</Text>
+          </View>
+        )}
+      </View>
+      <View style={[s.between, { flexWrap: 'wrap', gap: 4 }]}>
+        <View style={[s.row, { gap: 6 }]}>
+          <Metronome color={dim} size={17} />
+          <Text style={s.body}>Metronome</Text>
+        </View>
+        <View style={[s.row, { gap: 2 }]}>
+          {(['Off', 'Visual', 'Audio'] as const).map((mode) => (
+            <Btn
+              key={mode}
+              label={'Metronome ' + mode}
+              disabled={l.busy}
+              action={() => l.changeMode(mode)}
+              style={{
+                minHeight: 44,
+                paddingHorizontal: width < 400 ? 6 : 10,
+                borderRadius: 10,
+                backgroundColor: l.mode === mode ? '#383a3f' : 'transparent',
+              }}
+            >
+              <Text style={[s.caption, { color: l.mode === mode ? white : dim }]}>{mode}</Text>
+            </Btn>
+          ))}
+        </View>
+      </View>
+      <View style={s.between}>
+        <Btn
+          label={l.countIn ? 'Disable count-in' : 'Enable count-in'}
+          disabled={l.busy}
+          action={() => l.setCountIn(!l.countIn)}
+          style={[s.row, { gap: 8, minHeight: 44 }]}
+        >
+          <View
+            style={[
+              s.center,
+              {
+                width: 19,
+                height: 19,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: l.countIn ? accent : dim,
+                backgroundColor: l.countIn ? accent : 'transparent',
+              },
+            ]}
+          >
+            {l.countIn && <Check size={15} color={ink} strokeWidth={3} />}
+          </View>
+          <Text style={s.body}>4-beat count-in</Text>
+        </Btn>
+        <Text style={s.caption}>{l.countIn ? 'On' : 'Off'}</Text>
+      </View>
+      {locked && (
+        <Text style={s.caption}>
+          {l.filled
+            ? 'Clear the loop to change mode, tempo or length.'
+            : 'Stop playback to change mode, tempo or length.'}
+        </Text>
+      )}
+      {l.freeform && !l.filled && (
+        <View style={{ gap: 10 }}>
+          <Text style={s.eyebrow}>AFTER THE FIRST LOOP</Text>
+          <View style={[s.row, { gap: 8 }]}>
+            {['Play first', 'Layer immediately'].map((title, i) => (
+              <Btn
+                key={title}
+                label={title}
+                action={() => l.setImmediate(!!i)}
+                disabled={l.busy}
+                style={{
+                  flex: 1,
+                  minHeight: 44,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: l.immediate === !!i ? accent : line,
+                  backgroundColor: l.immediate === !!i ? '#30221f' : '#1c1d20',
+                }}
+              >
+                <Text style={[s.caption, { color: l.immediate === !!i ? accent : white }]}>{title}</Text>
+              </Btn>
+            ))}
+          </View>
+          <Text style={s.caption}>
+            {l.immediate
+              ? 'Finish starts recording a new layer right away.'
+              : 'Finish starts playback. Tap Layer when ready.'}
+          </Text>
+        </View>
+      )}
+      {l.freeform ? (
+        <Text style={s.caption}>Use headphones for live layering. No extra listening pass.</Text>
+      ) : (
+        <Btn
+          label={l.reduce ? 'Disable bleed reduction' : 'Enable bleed reduction'}
+          disabled={l.busy}
+          action={l.toggle}
+          style={[s.between, { paddingVertical: 10, gap: 10 }]}
+        >
+          <AudioLines size={20} color={l.reduce ? accent : dim} />
+          <View style={{ flex: 1 }}>
+            <Text style={[s.body, { color: white }]}>Reduce speaker bleed</Text>
+            <Text style={s.caption}>
+              {l.reduce ? 'Stay quiet during the listening pass.' : 'For layering without headphones'}
+            </Text>
+          </View>
+          <View
+            style={{
+              width: 43,
+              height: 25,
+              borderRadius: 20,
+              backgroundColor: l.reduce ? accent : '#44454b',
+              padding: 3,
+              alignItems: l.reduce ? 'flex-end' : 'flex-start',
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 12, backgroundColor: white }} />
+          </View>
+        </Btn>
+      )}
+    </>
+  )
+}
+
 function Studio() {
   const l = useLooper()
   const { width, height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const availableHeight = height - insets.top - insets.bottom
   const desktop = width >= 870
-  const small = height < 760 && !desktop
-  const [panel, open] = useState<'settings' | 'track' | 'trim' | 'clear' | 'retake' | null>(null)
+  const small = availableHeight < 760 && !desktop
+  const trackList = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const [panel, open] = useState<'setup' | 'settings' | 'track' | 'trim' | 'clear' | 'retake' | null>(null)
   const current = l.tracks[l.selected]
   const color = colors[l.selected % colors.length]
   const status = l.clock.phase
-  const locked = l.filled || l.busy || l.playing
   const hint =
     status === 'Listening'
       ? 'Stay quiet for one pass'
@@ -478,8 +661,8 @@ function Studio() {
                 ? 'Ready'
                 : status
   const size = desktop
-    ? Math.min(316, width * 0.295)
-    : Math.max(156, Math.min(small ? 180 : 228, width - 156))
+    ? Math.min(368, width * 0.3, Math.max(136, availableHeight - 320))
+    : Math.max(128, Math.min(availableHeight * 0.34, availableHeight - 375, width - 136, 326))
   const record = () =>
     l.busy ? l.stop() : l.freeform ? l.runFreeform() : current.take ? open('retake') : l.record()
   const dismiss = () => {
@@ -494,14 +677,14 @@ function Studio() {
   return (
     <SafeAreaView style={s.page}>
       <StatusBar barStyle="light-content" />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center' }}>
+      <View style={{ flex: 1, alignItems: 'center' }}>
         <View
           style={{
             width: '100%',
             maxWidth: desktop ? 1120 : 550,
-            flexGrow: 1,
+            flex: 1,
             paddingHorizontal: desktop ? 36 : 18,
-            paddingBottom: 20,
+            paddingBottom: 4,
           }}
         >
           <View
@@ -537,15 +720,17 @@ function Studio() {
               </Text>
             </View>
             <View style={[s.row, { gap: 10 }]}>
-              <Btn
-                label="Export WAV"
-                action={l.download}
-                disabled={!l.tracks.some((t) => t.take && !t.muted) || l.busy || l.sharing}
-                style={[s.row, s.pill, width < 360 && { paddingHorizontal: 8 }]}
-              >
-                <Download size={16} color={white} />
-                {width >= 360 && <Text style={[s.caption, { color: white }]}>Export</Text>}
-              </Btn>
+              {l.filled && (
+                <Btn
+                  label="Export WAV"
+                  action={l.download}
+                  disabled={!l.tracks.some((t) => t.take && !t.muted) || l.busy || l.sharing}
+                  style={[s.row, s.pill, width < 360 && { paddingHorizontal: 8 }]}
+                >
+                  <Download size={16} color={white} />
+                  {width >= 360 && <Text style={[s.caption, { color: white }]}>Export</Text>}
+                </Btn>
+              )}
               <Btn
                 label="Audio settings"
                 disabled={l.busy}
@@ -559,366 +744,242 @@ function Studio() {
               </Btn>
             </View>
           </View>
-          <View style={{ flexGrow: 1, justifyContent: 'center', paddingVertical: desktop ? 28 : 4 }}>
-            <View style={desktop && [s.row, { gap: width > 1000 ? 58 : 24 }]}>
+          <View style={{ flex: 1, paddingVertical: desktop ? 28 : 6 }}>
+            <View style={[{ flex: 1 }, desktop && s.row, desktop && { gap: width > 1000 ? 58 : 24 }]}>
               <View style={[desktop && { flex: 1 }, { gap: desktop ? 14 : small ? 5 : 8 }]}>
-                <View style={[s.row, { backgroundColor: '#1c1d20', padding: 4, borderRadius: 13 }]}>
-                  {['Preset', 'Freeform'].map((title, i) => (
-                    <Btn
-                      key={title}
-                      label={title}
-                      style={{
-                        flex: 1,
-                        minHeight: 38,
-                        borderRadius: 10,
-                        backgroundColor: l.freeform === !!i ? '#3c3d43' : 'transparent',
-                      }}
-                      disabled={locked && l.freeform !== !!i}
-                      action={() => l.changeFlow(!!i)}
-                    >
-                      <Text style={[s.main, { fontSize: 15, color: l.freeform === !!i ? white : dim }]}>
-                        {title}
-                      </Text>
-                    </Btn>
-                  ))}
-                </View>
-                <View style={[s.between, s.settings]}>
-                  <Step
-                    value={l.bpm}
-                    min={60}
-                    max={180}
-                    step={1}
-                    unit="BPM"
-                    action={l.changeTempo}
-                    disabled={locked}
-                  />
-                  <View style={{ width: 1, height: 24, backgroundColor: line }} />
-                  {l.freeform ? (
-                    <View style={[s.row, { paddingRight: 10 }]}>
-                      <Text style={s.caption}>
-                        {l.filled ? l.cycle.toFixed(2) + 's loop' : 'Finish to loop'}
-                      </Text>
+                <Btn
+                  label="Loop setup"
+                  disabled={l.busy}
+                  action={() => open('setup')}
+                  style={[s.between, s.settings, { paddingHorizontal: small ? 10 : 16 }]}
+                >
+                  <Text style={[s.main, { fontSize: width < 360 ? 14 : 16 }]}>
+                    {l.freeform ? 'Freeform' : 'Preset'}
+                  </Text>
+                  <View style={s.divider} />
+                  <Text style={s.body}>{l.bpm} BPM</Text>
+                  <View style={s.divider} />
+                  <View style={[s.row, { gap: 5 }]}>
+                    <Metronome size={17} color={l.mode === 'Off' ? dim : accent} />
+                    <Text style={s.body}>{l.mode}</Text>
+                  </View>
+                  <ChevronDown color={dim} size={18} />
+                </Btn>
+                <View style={[s.center, { height: 34 }]}>
+                  {status === 'Count in' || l.mode !== 'Off' ? (
+                    <View style={[s.row, { gap: 6 }]}>
+                      {[1, 2, 3, 4].map((n) => {
+                        const lit = l.clock.beat > 0 && ((l.clock.beat - 1) % 4) + 1 === n
+                        return (
+                          <View
+                            key={n}
+                            style={[
+                              s.center,
+                              {
+                                width: 30,
+                                height: 30,
+                                borderRadius: 15,
+                                backgroundColor: lit ? color : '#212226',
+                              },
+                            ]}
+                          >
+                            <Text style={[s.caption, { color: lit ? ink : dim, fontFamily: bold }]}>
+                              {n}
+                            </Text>
+                          </View>
+                        )
+                      })}
                     </View>
                   ) : (
-                    <View style={[s.row, { gap: 1 }]}>
-                      {[1, 2, 4].map((n) => (
-                        <Btn
-                          key={n}
-                          label={n + (n === 1 ? ' bar' : ' bars')}
-                          action={() => l.changeLength(n)}
-                          disabled={locked && l.bars !== n}
-                          style={{
-                            width: width < 360 ? 28 : 34,
-                            height: 34,
-                            borderRadius: 9,
-                            backgroundColor: l.bars === n ? '#404146' : 'transparent',
-                          }}
-                        >
-                          <Text style={s.main}>{n}</Text>
-                        </Btn>
-                      ))}
-                      <Text style={[s.caption, { marginHorizontal: 6 }]}>bars</Text>
-                    </View>
+                    <Text style={s.caption}>
+                      {l.freeform
+                        ? !l.filled
+                          ? l.immediate
+                            ? 'Layer immediately'
+                            : l.countIn
+                              ? '4-beat count-in'
+                              : ''
+                          : l.cycle.toFixed(2) + 's loop'
+                        : l.filled
+                          ? l.cycle.toFixed(2) + 's loop'
+                          : l.bars +
+                            (l.bars === 1 ? ' bar' : ' bars') +
+                            (l.countIn ? ' · 4-beat count-in' : '')}
+                    </Text>
                   )}
                 </View>
-                <View style={s.between}>
-                  <View style={[s.row, { gap: 6 }]}>
-                    <Metronome color={dim} size={17} />
-                    <Text style={s.body}>Metronome</Text>
-                  </View>
-                  <View style={[s.row, { gap: 2 }]}>
-                    {(['Off', 'Visual', 'Audio'] as const).map((mode) => (
-                      <Btn
-                        key={mode}
-                        label={'Metronome ' + mode}
-                        disabled={l.busy}
-                        action={() => l.changeMode(mode)}
-                        style={{
-                          minHeight: 38,
-                          paddingHorizontal: width < 360 ? 7 : 12,
-                          borderRadius: 10,
-                          backgroundColor: l.mode === mode ? '#383a3f' : 'transparent',
-                        }}
-                      >
-                        <Text style={[s.caption, { color: l.mode === mode ? white : dim }]}>{mode}</Text>
-                      </Btn>
-                    ))}
-                  </View>
-                </View>
-                <View style={s.between}>
-                  <Btn
-                    label={l.countIn ? 'Disable count-in' : 'Enable count-in'}
-                    disabled={l.busy}
-                    action={() => l.setCountIn(!l.countIn)}
-                    style={[s.row, { gap: 8, minHeight: 38 }]}
-                  >
-                    <View
-                      style={[
-                        s.center,
-                        {
-                          width: 19,
-                          height: 19,
-                          borderRadius: 6,
-                          borderWidth: 1,
-                          borderColor: l.countIn ? accent : dim,
-                          backgroundColor: l.countIn ? accent : 'transparent',
-                        },
-                      ]}
-                    >
-                      {l.countIn && <Check size={15} color={ink} strokeWidth={3} />}
-                    </View>
-                    <Text style={s.body}>Count in</Text>
-                  </Btn>
-                  <View style={[s.row, { gap: 6 }]}>
-                    {[1, 2, 3, 4].map((n) => {
-                      const lit =
-                        (status === 'Count in' || l.mode === 'Visual') &&
-                        l.clock.beat > 0 &&
-                        ((l.clock.beat - 1) % 4) + 1 === n
-                      return (
-                        <View
-                          key={n}
-                          style={[
-                            s.center,
-                            {
-                              width: 30,
-                              height: 30,
-                              borderRadius: 15,
-                              backgroundColor: lit ? color : '#212226',
-                              opacity: l.countIn || l.mode === 'Visual' ? 1 : 0.4,
-                            },
-                          ]}
-                        >
-                          <Text style={[s.caption, { color: lit ? ink : dim, fontFamily: bold }]}>{n}</Text>
-                        </View>
-                      )
-                    })}
-                  </View>
-                </View>
                 <Turntable l={l} size={size} record={record} />
-                <View style={[s.row, { justifyContent: 'center', gap: 8 }]}>
+                <View style={[s.row, { justifyContent: 'center', gap: 8, height: 26 }]}>
                   <View style={{ backgroundColor: color, width: 7, height: 7, borderRadius: 4 }} />
                   <Text style={[s.body, { color: white }]}>{hint}</Text>
-                  <Text style={s.body}>·</Text>
-                  <Text style={s.body}>
-                    {(
-                      l.clock.elapsed ??
-                      (l.freeform && !l.filled
-                        ? 0
-                        : l.cycle *
-                          (status === 'Layering' || status === 'Playing' || status === 'Recording'
-                            ? l.clock.fraction
-                            : 1))
-                    ).toFixed(1)}
-                    s
-                  </Text>
+                  {!(l.freeform && !l.filled && status === 'Ready') && (
+                    <>
+                      <Text style={s.body}>·</Text>
+                      <Text style={s.body}>
+                        {(
+                          l.clock.elapsed ??
+                          (l.freeform && !l.filled
+                            ? 0
+                            : l.cycle *
+                              (status === 'Layering' || status === 'Playing' || status === 'Recording'
+                                ? l.clock.fraction
+                                : 1))
+                        ).toFixed(1)}
+                        s
+                      </Text>
+                    </>
+                  )}
                 </View>
               </View>
-              <View style={[desktop && { flex: 1 }, { gap: small ? 6 : 10, marginTop: desktop ? 0 : 12 }]}>
-                {l.freeform && !l.filled && (
-                  <View style={{ gap: 10 }}>
-                    <Text style={s.eyebrow}>AFTER THE FIRST LOOP</Text>
-                    <View style={[s.row, { gap: 8 }]}>
-                      {['Play first', 'Layer immediately'].map((title, i) => (
-                        <Btn
-                          key={title}
-                          label={title}
-                          action={() => l.setImmediate(!!i)}
-                          disabled={l.busy}
-                          style={{
-                            flex: 1,
-                            minHeight: 44,
-                            borderRadius: 12,
-                            borderWidth: 1,
-                            borderColor: l.immediate === !!i ? accent : line,
-                            backgroundColor: l.immediate === !!i ? '#30221f' : '#1c1d20',
-                          }}
-                        >
-                          <Text style={[s.caption, { color: l.immediate === !!i ? accent : white }]}>
-                            {title}
-                          </Text>
-                        </Btn>
-                      ))}
-                    </View>
-                    <Text style={s.caption}>
-                      {l.immediate
-                        ? 'Finish starts recording a new layer right away.'
-                        : 'Finish starts playback. Tap Layer when ready.'}
-                    </Text>
-                  </View>
-                )}
-                <View style={s.between}>
+              <View
+                style={{
+                  flex: 1,
+                  alignSelf: 'stretch',
+                  gap: small ? 6 : 10,
+                  marginTop: desktop ? 0 : small ? 8 : 18,
+                }}
+              >
+                <View style={[s.between, { height: 40 }]}>
                   <Text style={s.eyebrow}>TRACKS</Text>
-                  <Btn
-                    label="Clear all tracks"
-                    disabled={(!l.filled && l.tracks.length === 1) || l.busy}
-                    action={() => open('clear')}
-                    style={[s.row, { height: 36, gap: 6 }]}
-                  >
-                    <Trash2 size={14} color={dim} />
-                    <Text style={s.caption}>Clear all</Text>
-                  </Btn>
-                </View>
-                {l.tracks.map((track, i) => {
-                  const active = l.selected === i,
-                    c = colors[i % colors.length],
-                    has = !!track.take
-                  return (
-                    <View
-                      key={i}
-                      style={[
-                        s.row,
-                        s.strip,
-                        {
-                          height: desktop ? 82 : small ? 52 : 61,
-                          borderColor: active ? c : line,
-                          backgroundColor: active ? c + '10' : '#1b1c1f',
-                        },
-                      ]}
+                  {(l.filled || l.tracks.length > 1) && (
+                    <Btn
+                      label="Clear all tracks"
+                      disabled={(!l.filled && l.tracks.length === 1) || l.busy}
+                      action={() => open('clear')}
+                      style={[s.row, { height: 40, gap: 6 }]}
                     >
-                      <Btn
-                        label={'Select track ' + (i + 1)}
-                        disabled={l.busy && !active}
-                        action={() => l.select(i)}
+                      <Trash2 size={14} color={dim} />
+                      <Text style={s.caption}>Clear all</Text>
+                    </Btn>
+                  )}
+                </View>
+                <ScrollView
+                  ref={trackList}
+                  style={{ flex: 1 }}
+                  contentContainerStyle={{ gap: 10, paddingBottom: 14 }}
+                  onContentSizeChange={() => {
+                    if (l.tracks.length > 1 && l.selected === l.tracks.length - 1)
+                      trackList.current?.scrollToEnd({ animated: true })
+                  }}
+                >
+                  {l.tracks.map((track, i) => {
+                    const active = l.selected === i,
+                      c = colors[i % colors.length],
+                      has = !!track.take
+                    return (
+                      <View
+                        key={i}
                         style={[
                           s.row,
-                          { alignSelf: 'stretch', flex: 1, gap: 16, paddingLeft: 14, paddingRight: 7 },
+                          s.strip,
+                          {
+                            height: desktop ? 82 : small ? 52 : 61,
+                            borderColor: active ? c : line,
+                            backgroundColor: active ? c + '10' : '#1b1c1f',
+                          },
                         ]}
                       >
-                        <Text style={{ fontSize: 21, fontFamily: bold, color: c, letterSpacing: -0.9 }}>
-                          {String(i + 1).padStart(2, '0')}
-                        </Text>
-                        <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
-                          <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} />
-                          {(l.playing || status === 'Recording' || status === 'Layering') &&
-                            (has || (active && l.busy)) && (
-                              <View
-                                style={{
-                                  position: 'absolute',
-                                  left: l.clock.fraction * 100 + '%',
-                                  height: '100%',
-                                  width: 2,
-                                  backgroundColor: white,
-                                }}
-                              />
-                            )}
-                        </View>
-                      </Btn>
-                      {has ? (
-                        <>
-                          <Btn
-                            label={'Trim track ' + (i + 1)}
-                            action={() => trim(i)}
-                            disabled={l.busy}
-                            style={s.hit}
-                          >
-                            <Scissors size={17} color={dim} />
-                          </Btn>
-                          <Btn
-                            label={(track.muted ? 'Unmute' : 'Mute') + ' track ' + (i + 1)}
-                            style={s.hit}
-                            disabled={l.busy}
-                            action={() => l.edit(i, { muted: !track.muted })}
-                          >
-                            {track.muted ? (
-                              <VolumeX color={dim} size={19} />
-                            ) : (
-                              <Volume2 color={c} size={19} />
-                            )}
-                          </Btn>
-                          <Btn
-                            label={'Track ' + (i + 1) + ' options'}
-                            style={s.hit}
-                            disabled={l.busy}
-                            action={() => {
+                        <Btn
+                          label={has ? 'Track ' + (i + 1) + ' options' : 'Select track ' + (i + 1)}
+                          disabled={l.busy && !active}
+                          action={() => {
+                            if (!l.busy) {
                               l.select(i)
-                              open('track')
-                            }}
-                          >
-                            <Ellipsis color={dim} size={20} />
-                          </Btn>
-                        </>
-                      ) : (
-                        <Btn
-                          label={'Arm track ' + (i + 1)}
-                          disabled={l.busy}
-                          action={() => l.select(i)}
-                          style={[s.row, { gap: 6, width: 75, height: 42 }]}
+                              if (has) open('track')
+                            }
+                          }}
+                          style={[
+                            s.row,
+                            { alignSelf: 'stretch', flex: 1, gap: 16, paddingLeft: 14, paddingRight: 7 },
+                          ]}
                         >
-                          {active ? (
-                            <View style={{ width: 10, height: 10, borderRadius: 6, backgroundColor: c }} />
-                          ) : (
-                            <Plus color={dim} size={15} />
-                          )}
-                          <Text style={[s.caption, { color: active ? c : dim }]}>
-                            {active ? (l.busy ? 'Active' : 'Armed') : 'Arm'}
+                          <Text style={{ fontSize: 21, fontFamily: bold, color: c, letterSpacing: -0.9 }}>
+                            {String(i + 1).padStart(2, '0')}
                           </Text>
+                          <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
+                            <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} />
+                            {(l.playing || status === 'Recording' || status === 'Layering') &&
+                              (has || (active && l.busy)) && (
+                                <View
+                                  style={{
+                                    position: 'absolute',
+                                    left: l.clock.fraction * 100 + '%',
+                                    height: '100%',
+                                    width: 2,
+                                    backgroundColor: white,
+                                  }}
+                                />
+                              )}
+                          </View>
+                          {has && <ChevronRight color={dim} size={16} />}
                         </Btn>
-                      )}
-                      {!has && l.tracks.length > 1 && (
-                        <Btn
-                          label={'Remove track ' + (i + 1)}
-                          style={s.hit}
-                          disabled={l.busy}
-                          action={() => l.removeTrack(i)}
-                        >
-                          <X size={16} color={dim} />
-                        </Btn>
-                      )}
-                    </View>
-                  )
-                })}
-                <Btn
-                  label="Add track"
-                  action={l.addTrack}
-                  disabled={l.busy}
-                  style={[
-                    s.row,
-                    {
-                      gap: 7,
-                      borderRadius: 15,
-                      height: 52,
-                      borderWidth: 1,
-                      borderStyle: 'dashed',
-                      borderColor: '#505157',
-                    },
-                  ]}
-                >
-                  <Plus color={white} size={17} />
-                  <Text style={[s.body, { color: white }]}>Add track</Text>
-                </Btn>
-                {l.freeform ? (
-                  <Text style={s.caption}>Use headphones for live layering. No extra listening pass.</Text>
-                ) : (
+                        {has ? (
+                          <>
+                            <Btn
+                              label={(track.muted ? 'Unmute' : 'Mute') + ' track ' + (i + 1)}
+                              style={{ width: 48, height: 48 }}
+                              disabled={l.busy}
+                              action={() => l.edit(i, { muted: !track.muted })}
+                            >
+                              {track.muted ? (
+                                <VolumeX color={dim} size={19} />
+                              ) : (
+                                <Volume2 color={c} size={19} />
+                              )}
+                            </Btn>
+                          </>
+                        ) : (
+                          <Btn
+                            label={'Arm track ' + (i + 1)}
+                            disabled={l.busy}
+                            action={() => l.select(i)}
+                            style={[s.row, { gap: 6, width: 75, height: 42 }]}
+                          >
+                            {active ? (
+                              <View
+                                style={{ width: 10, height: 10, borderRadius: 6, backgroundColor: c }}
+                              />
+                            ) : (
+                              <Plus color={dim} size={15} />
+                            )}
+                            <Text style={[s.caption, { color: active ? c : dim }]}>
+                              {active ? (l.busy ? 'Active' : 'Armed') : 'Arm'}
+                            </Text>
+                          </Btn>
+                        )}
+                        {!has && l.tracks.length > 1 && (
+                          <Btn
+                            label={'Remove track ' + (i + 1)}
+                            style={s.hit}
+                            disabled={l.busy}
+                            action={() => l.removeTrack(i)}
+                          >
+                            <X size={16} color={dim} />
+                          </Btn>
+                        )}
+                      </View>
+                    )
+                  })}
                   <Btn
-                    label={l.reduce ? 'Disable bleed reduction' : 'Enable bleed reduction'}
+                    label="Add track"
+                    action={l.addTrack}
                     disabled={l.busy}
-                    action={l.toggle}
-                    style={[s.between, { paddingVertical: 10, gap: 10 }]}
+                    style={[
+                      s.row,
+                      {
+                        gap: 7,
+                        borderRadius: 15,
+                        height: 52,
+                        borderWidth: 1,
+                        borderStyle: 'dashed',
+                        borderColor: '#505157',
+                      },
+                    ]}
                   >
-                    <AudioLines size={20} color={l.reduce ? accent : dim} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[s.body, { color: white }]}>Reduce speaker bleed</Text>
-                      <Text style={s.caption}>
-                        {l.reduce
-                          ? 'Stay quiet during the listening pass.'
-                          : 'For layering without headphones'}
-                      </Text>
-                    </View>
-                    <View
-                      style={{
-                        width: 43,
-                        height: 25,
-                        borderRadius: 20,
-                        backgroundColor: l.reduce ? accent : '#44454b',
-                        padding: 3,
-                        alignItems: l.reduce ? 'flex-end' : 'flex-start',
-                      }}
-                    >
-                      <View style={{ width: 19, height: 19, borderRadius: 12, backgroundColor: white }} />
-                    </View>
+                    <Plus color={white} size={17} />
+                    <Text style={[s.body, { color: white }]}>Add track</Text>
                   </Btn>
-                )}
+                </ScrollView>
               </View>
             </View>
             {!!l.warning && !panel && (
@@ -932,45 +993,34 @@ function Studio() {
               </Text>
             )}
           </View>
-          <View style={[s.between, { paddingTop: 12, borderTopWidth: 1, borderColor: line }]}>
-            <Btn
-              label="Select input"
-              action={() => open('settings')}
-              disabled={l.busy}
-              style={[s.row, { gap: 6, maxWidth: '65%', minHeight: 35 }]}
-            >
-              <Mic size={15} color={dim} />
-              <Text numberOfLines={1} style={[s.caption, { flexShrink: 1 }]}>
-                {l.route || (l.device.uid ? l.device.name : 'Default input')}
-              </Text>
-              <ChevronRight size={14} color={dim} />
-            </Btn>
-            <Text style={s.caption}>4/4 · 48 kHz</Text>
-          </View>
         </View>
-      </ScrollView>
-      <Modal visible={!!panel} transparent onRequestClose={dismiss} animationType="fade">
+      </View>
+      <Modal visible={!!panel} transparent onRequestClose={dismiss} animationType="none">
         <View style={[s.center, { backgroundColor: '#050506ba', flex: 1, padding: 16 }]}>
           <Pressable accessibilityLabel="Dismiss" onPress={dismiss} style={StyleSheet.absoluteFill} />
           <View style={[s.modal, panel === 'trim' && { maxWidth: 590 }]}>
             <View style={s.between}>
               <Text style={[s.main, { fontSize: 22 }]}>
-                {panel === 'settings'
-                  ? 'Audio settings'
-                  : panel === 'trim'
-                    ? 'Trim loop · Track ' + (l.selected + 1)
-                    : panel === 'clear'
-                      ? 'Clear all tracks?'
-                      : panel === 'retake'
-                        ? 'Replace track ' + (l.selected + 1) + '?'
-                        : 'Track ' + String(l.selected + 1).padStart(2, '0')}
+                {panel === 'setup'
+                  ? 'Loop setup'
+                  : panel === 'settings'
+                    ? 'Audio settings'
+                    : panel === 'trim'
+                      ? 'Trim loop · Track ' + (l.selected + 1)
+                      : panel === 'clear'
+                        ? 'Clear all tracks?'
+                        : panel === 'retake'
+                          ? 'Replace track ' + (l.selected + 1) + '?'
+                          : 'Track ' + String(l.selected + 1).padStart(2, '0')}
               </Text>
               <Btn label="Close" style={s.hit} action={dismiss}>
                 <X color={dim} size={22} />
               </Btn>
             </View>
             <ScrollView contentContainerStyle={{ gap: 16, paddingVertical: 12 }}>
-              {panel === 'trim' && current.take ? (
+              {panel === 'setup' ? (
+                <LoopSetup l={l} />
+              ) : panel === 'trim' && current.take ? (
                 <TrimEditor
                   take={current.take}
                   region={l.region}
@@ -1007,7 +1057,7 @@ function Studio() {
                       </Btn>
                       <Text style={s.body}>
                         Experimental. Uses installed US English recognition on this device during the take
-                        only. Your voice may be recorded. Trim it out with the scissors.
+                        only. Your voice may be recorded. Tap the track to trim it out.
                       </Text>
                     </>
                   ) : (
@@ -1098,7 +1148,8 @@ const s = StyleSheet.create({
   body: { fontFamily: med, fontSize: 15, color: dim, lineHeight: 21 },
   eyebrow: { fontFamily: bold, color: dim, fontSize: 12, letterSpacing: 1.6 },
   hit: { minWidth: 38, minHeight: 42 },
-  side: { width: 56, height: 66, gap: 6 },
+  side: { width: 50, height: 70, gap: 7 },
+  divider: { height: 18, width: 1, backgroundColor: '#434448' },
   pill: {
     paddingHorizontal: 14,
     height: 38,

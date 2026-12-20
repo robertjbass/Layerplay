@@ -41,13 +41,16 @@ const initial = { phase: 'Ready', fraction: 0, beat: 0, elapsed: undefined as nu
 const blank = () => [empty()]
 
 export function useLooper() {
-  const [freeform, setFreeform] = useState(false)
+  const [freeform, setFreeform] = useState(true)
   const [immediate, setImmediate] = useState(false)
   const finishedAt = useRef<number | null>(null)
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
   const [mode, setMode] = useState<Metronome>('Off')
-  const [countIn, setCountIn] = useState(true)
+  const [freeCount, setFreeCount] = useState(false)
+  const [presetCount, setPresetCount] = useState(true)
+  const countIn = freeform ? freeCount : presetCount
+  const setCountIn = freeform ? setFreeCount : setPresetCount
   const [tracks, setTracks] = useState(blank)
   const [history, previous] = useState<Track[]>()
   const [selected, select] = useState(0)

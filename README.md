@@ -4,31 +4,35 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 
 ## Play a loop
 
+Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
+
+### Customize the session
+
 1. Open the project in a compatible Expo Go client on the same Wi-Fi as the development computer. For a desktop mic, use the browser preview on localhost.
-2. Connect an interface before recording, or try the built-in microphone. Tap the input name at the bottom, then **Find audio devices** where available. Allow microphone access. Expo Go on Android uses the system recording route.
-3. For **Preset**, pick a tempo and one, two or four bars. For **Freeform**, see the live controls below. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
+2. Connect an interface before recording, or try the built-in microphone. Tap the sliders in the top right for **Audio settings**, then **Find audio devices** where available. Allow microphone access. Expo Go on Android uses the system recording route.
+3. Tap the row showing the mode, tempo and metronome to open [Loop setup](docs/setup-preview.png). For **Preset**, pick a tempo and one, two or four bars. For **Freeform**, see the live controls below. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
 4. Choose **Off**, **Visual** or **Audio** for the metronome. Visual lights the four beats silently. Audio clicks on each beat with a higher pitch on beat one. With either enabled, tap **Play** to rehearse even before recording. Stop playback to change tempo or length. The click is excluded from WAV export, though a microphone can pick it up from speakers.
-5. **Count in** is independent and enabled by default. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
+5. **4-beat count-in** defaults to off in Freeform and on in Preset. The app remembers each choice separately for the session. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
 6. Preset starts with one track. Tap **Add track** to create and arm a new one, then tap **Record**. Use the cross to remove an empty track. Clear all returns the session to one empty track.
-7. Tap a track number to select it. The speaker icon mutes that track and the three dots open volume, replace and clear. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
+7. Tap a recorded waveform or track number to open trim, volume, replace and clear. Tap an empty track to arm it. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
 8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. **Export before leaving.** The session lives in memory and is lost on reload or app termination.
 
 ### Freeform performance
 
-Select **Freeform** before the first recording. Choose the transition, set an optional metronome and four-beat count-in, then tap **Record**. The first phrase runs until **Finish**, even if the metronome goes around many times. The elapsed time sets the loop without rounding to beats. Use **Clear all** after exporting to change modes.
+Before recording, use **Loop setup** to change the transition, metronome and optional four-beat count-in. The first phrase runs until **Finish**, even if the metronome goes around many times. The elapsed time sets the loop without rounding to beats. Use **Clear all** after exporting to change modes.
 
 | After the first loop | First press of Finish | Following presses |
 | --- | --- | --- |
 | **Play first** (default) | Play the phrase repeatedly. | Tap **Layer** at any point to start adding a part. Tap **Finish** to keep it and return to playback. |
 | **Layer immediately** | Play the phrase and start capturing the second track automatically. | Tap **Finish** to keep that track. Use **Layer** to add more. |
 
-The first loop sets the timing for every layer. If you play across the end, recording wraps to the beginning. Several passes recorded before the next **Finish** combine into one new track, audible after committing it. You can mute it or undo it independently. The next available empty track is reused before creating another. Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass and any further count-in during live layering. Trim opens only from the scissors and starts in Fine mode.
+The first loop sets the timing for every layer. If you play across the end, recording wraps to the beginning. Several passes recorded before the next **Finish** combine into one new track, audible after committing it. You can mute it or undo it independently. The next available empty track is reused before creating another. Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass and any further count-in during live layering. Trim opens from track details and starts in Fine mode.
 
 Freeform is limited by available memory and recording storage. It is intended for short musical phrases. When the platform makes live PCM available, Layer immediately keeps the microphone running through the handoff. If a device requires a finalized WAV, the capture restarts for the new layer, which may introduce a gap. The browser tests verify both transitions with synthetic input. Check timing on the intended phone before using it live.
 
 ### Trim a take
 
-Tap the scissors beside a recorded track. [See the waveform editor](docs/trim-preview.png). Its original waveform appears over a numbered beat grid. Drag the upper start handle or lower end handle, or use the arrows. **Snap to beat** moves in whole beats. Switch to **Fine** for 10 ms nudges. Preview the mix on repeat, then **Apply trim**. Closing without applying discards the edit.
+Tap the recorded track and choose **Trim loop**. [See the waveform editor](docs/trim-preview.png). Its original waveform appears over a numbered beat grid. Drag the upper start handle or lower end handle, or use the arrows. **Snap to beat** moves in whole beats. Switch to **Fine** for 10 ms nudges. Preview the mix on repeat, then **Apply trim**. Closing without applying discards the edit.
 
 The shared loop range affects playback, WAV export and the next recording. This keeps every layer aligned. **Full loop** restores the original range. A layer recorded after trimming has silence outside its recorded section. **Undo** reverses the latest edit. The bar selector describes the original maximum length. Trimming between beats can leave a partial beat before the loop restarts.
 
@@ -36,13 +40,13 @@ The shared loop range affects playback, WAV export and the next recording. This 
 
 In Preset, the selected bar count is the automatic cutoff. **Finish** keeps what you played. **Cancel** discards the current take. Finishing the first track early sets the loop length. Finishing another track early leaves silence through the end of the existing loop.
 
-In supported browsers, **Audio settings → Hands-free stop** lets you opt into “stop loop” during recording. This needs an installed US English [local speech recognizer](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally). No cloud fallback or language download is used. The chosen mic must hear the command, so a direct guitar-only input may not work. Speech can end up in the take. Use the scissors to remove it.
+In supported browsers, **Audio settings → Hands-free stop** lets you opt into “stop loop” during recording. This needs an installed US English [local speech recognizer](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally). No cloud fallback or language download is used. The chosen mic must hear the command, so a direct guitar-only input may not work. Speech can end up in the take. Trim the track to remove it.
 
 The native app exposes the **Finish** button for [iPhone Voice Control](https://support.apple.com/guide/iphone/use-voice-control-iph2c21a3c88/27/ios/27) and [Android Voice Access](https://support.google.com/accessibility/android/answer/6151854/). Try “Tap Finish” if enabled. Concurrent microphone use can prevent the system from recognizing the command. The native app has no built-in keyword listener yet.
 
 ### Without headphones
 
-In Preset, turn on **Reduce speaker bleed** before adding a layer. Stay quiet during the listening pass. The optional four-beat count follows, then the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
+In Preset, open **Loop setup** and turn on **Reduce speaker bleed** before adding a layer. Stay quiet during the listening pass. The optional four-beat count follows, then the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
 
 This experimental approach estimates a small time shift and gain and subtracts a matching reference. It skips weak matches. Changes in the room, automatic gain, clipping and playing during the listening pass can all affect the result. Use headphones or an interface with direct monitoring when possible.
 
