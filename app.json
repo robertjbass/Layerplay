@@ -3,6 +3,8 @@
     "name": "Layerplay",
     "slug": "layerplay",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "web": { "favicon": "./assets/favicon.png" },
     "version": "0.1.0",
     "ios": { "bundleIdentifier": "app.layerplay.looper" },
     "android": { "package": "app.layerplay.looper" },
