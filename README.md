@@ -4,9 +4,11 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 
 ## Install the Android beta
 
-Open [GitHub Releases](https://github.com/robertjbass/Layerplay/releases) on your Android phone. Sign in with an account that has repository access while the project is private. Open the newest Android beta and download **Layerplay-Beta.apk** under **Assets**. Install over your existing beta to keep your projects. Allow microphone access when you record. The installed app works offline.
+Open [Layerplay Android releases](https://github.com/robertjbass/Layerplay-Releases/releases) on your Android phone. No sign-in is required. Open the newest beta and download **Layerplay-Beta.apk** under **Assets**. Install over your existing beta to keep your projects. Allow microphone access when you record. The installed app works offline.
 
-Starting with Beta 2, stop playback and open **Audio settings → Check for updates**. With a private repository, **Open releases** takes you to GitHub for sign-in and download. For a public repository, the beta can find a newer signed release, download it on request and open Android’s installer. Android may ask you to allow this source. Return to Layerplay and tap **Download & install** again after granting permission. Android always asks for confirmation. No GitHub token is bundled with the app.
+**Upgrading from Beta 1 or 2?** Install Beta 3 manually once. The earlier versions cannot discover the public feed.
+
+Starting with Beta 3, stop playback and open **Audio settings → Check for updates**. Tap **Download & install** when a newer release appears. If Android asks you to allow this source, grant permission and return to Layerplay to retry. Android asks for confirmation before it updates the app. The installer checks the checksum, Android package, version and signing certificate. The update check uses GitHub’s public releases API without credentials.
 
 ## Play a loop
 
@@ -142,19 +144,19 @@ For native routing, use a [custom Expo build](https://docs.expo.dev/develop/deve
 
 As of December 20, 2026, US [Apple](https://itunes.apple.com/search?term=Layerplay&entity=software&country=us&limit=100) and [Google Play](https://play.google.com/store/search?q=Layerplay&c=apps&hl=en_US&gl=US) searches showed no exact Layerplay app title. [LayerPlay](https://www.layerplay.com/) is used by an existing décor business. The name and package IDs are provisional. No name has been reserved or legally cleared.
 
-## Private Android beta
+## Android beta distribution
 
-Open a pull request to `main` for each change. GitHub Actions type-checks the project, runs the unit tests, builds the web app and runs the six browser suites with simulated audio. These checks do not exercise a physical phone.
+The source repository stays private. [Layerplay-Releases](https://github.com/robertjbass/Layerplay-Releases) has its own history, public guide and verification workflow. Anyone can download the published binary. Keep secrets and private data out of the app bundle.
 
-Every push to `main` builds a signed APK for ARM Android phones. You can also run **Android beta** manually from Actions. Download the **Layerplay-Android-Beta** artifact from a successful run, unzip it and open **Layerplay-Beta.apk** on your phone. For a tagged private prerelease, download the APK directly from its GitHub release page while signed in. The beta does not require Expo Go or a development server.
+Open a pull request to `main` for each change. GitHub Actions type-checks the project, runs the unit tests, builds the web app and runs six browser suites with simulated audio. **Android beta** also supports a manual build for testing. A manual build only uploads a private Actions artifact. Neither workflow submits to an app store.
 
-The beta uses `app.layerplay.looper.beta` and separate storage. Export important mixes in Expo Go before switching. Install updates over the existing beta to keep local sessions. Uninstalling deletes local data. The test signing key is stored as the repository secret `ANDROID_BETA_KEYSTORE`. Keep the original key for updates and use a separate signing identity for production. Neither workflow submits to a public store.
+### Publish a new beta
 
-### Cut a private beta
+1. Set the next version in `src/updates.ts` using the format `0.1.0-beta.N`. Each version is published once. The Android workflow sets a monotonically increasing version code, package ID `app.layerplay.looper.beta` and the beta-only installation permission. Keep the same signing identity for in-place updates.
+2. Run the checks above and validate a manual native build before merging. Merging into `main` triggers the signed build. If the version has no public tag or pending upload, a separate runner checks out only the public repository and sends the APK and checksum to an incoming branch. The Git transport requires each APK to be smaller than 100 MB.
+3. The public workflow verifies the package name, certificate, version and checksum. It tags the public guide, creates a prerelease with the signed APK and removes its temporary branch after verifying the uploaded checksum. Check both workflows and confirm the public download works while signed out.
+4. If publication fails, inspect the public workflow. Retry the failed job only after confirming whether the tag or release already exists. Never overwrite a published version. For a corrected build, bump the version.
 
-1. Set the next version in `src/updates.ts` using the format `0.1.0-beta.N`. The Android workflow sets this version name, a monotonically increasing workflow run number and the beta-only installation permission. The regular store configuration omits this permission.
-2. Run the checks above, open a pull request and verify the native build. Merge the tested changes to main, then check the **Android beta** workflow on the merge commit.
-3. Verify the APK with Android build tools (`apksigner verify --verbose --print-certs`). Compare the signing certificate with the prior published beta, check the package name and verify the downloaded file matches the build’s SHA-256 digest.
-4. Create an annotated tag on the exact build commit, such as `v0.1.0-beta.2`. Push the tag and attach the signed APK as `Layerplay-Beta.apk` to a GitHub prerelease. Confirm the published asset digest. The update check reads published beta tags and skips drafts, missing digests and older versions.
+The private Actions secrets are `ANDROID_BETA_KEYSTORE` for signing and `LAYERPLAY_RELEASES_DEPLOY_KEY` for pushing to the public distribution repository only. To rotate the latter, register a new write-enabled deploy key on the public repository, replace the private Actions secret, then revoke the old key. No personal GitHub token is used in the app or stored for publishing.
 
 Keep the beta keystore backed up securely outside the working tree. Never commit credentials, generated binaries or recordings. Native project folders at the repository root are regenerated by Expo. The Kotlin and Swift source under `modules/layerplay-routing` belongs in Git.
