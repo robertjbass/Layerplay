@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'app.layerplay.routes'
+version = '1.0.0'
+
+android {
+  namespace "app.layerplay.routes"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}

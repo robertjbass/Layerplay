@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["LayerplayRoutingModule"] },
+  "android": { "modules": ["app.layerplay.routes.LayerplayRoutingModule"] }
+}

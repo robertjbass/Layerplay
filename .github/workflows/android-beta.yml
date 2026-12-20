@@ -1,0 +1,71 @@
+name: Android beta
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - name: Generate a separate Android beta app
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+          config.expo.name = 'Layerplay Beta';
+          config.expo.android.package += '.beta';
+          config.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+          fs.writeFileSync('app.json', JSON.stringify(config));
+          JS
+          npx expo prebuild --platform android --no-install
+      - name: Build offline-capable APK for ARM phones
+        working-directory: android
+        env:
+          NODE_ENV: production
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+      - name: Sign and verify private beta
+        env:
+          BETA_KEY: ${{ secrets.ANDROID_BETA_KEYSTORE }}
+        run: |
+          set -eu
+          umask 077
+          key="$RUNNER_TEMP/beta.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$BETA_KEY" | base64 --decode > "$key"
+          unset BETA_KEY
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-pass pass:android --out Layerplay-Beta.apk \
+            android/app/build/outputs/apk/release/app-release.apk
+          "$signer" verify --verbose --print-certs Layerplay-Beta.apk
+          unzip -l Layerplay-Beta.apk | grep assets/index.android.bundle
+          sha256sum Layerplay-Beta.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Layerplay-Android-Beta
+          path: Layerplay-Beta.apk
+          if-no-files-found: error
+          retention-days: 14
