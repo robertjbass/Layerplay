@@ -40,6 +40,7 @@ import { mismatch, type Routing } from './routes'
 export const system = { name: 'System default', uid: '' }
 const initial = { phase: 'Ready', fraction: 0, beat: 0, elapsed: undefined as number | undefined }
 const blank = () => [empty()]
+const defaultMetronome: Metronome = 'Visual'
 
 export function useLooper() {
   const [freeform, setFreeform] = useState(true)
@@ -47,7 +48,7 @@ export function useLooper() {
   const finishedAt = useRef<number | null>(null)
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
-  const [mode, setMode] = useState<Metronome>('Off')
+  const [mode, setMode] = useState<Metronome>(defaultMetronome)
   const [playbackClick, setPlaybackClick] = useState(false)
   const [freeCount, setFreeCount] = useState(true)
   const [presetCount, setPresetCount] = useState(true)
@@ -122,7 +123,7 @@ export function useLooper() {
     select(state?.selected ?? 0)
     tempo(state?.bpm ?? 96)
     length(state?.bars ?? 2)
-    setMode(state?.mode ?? 'Off')
+    setMode(state?.mode ?? defaultMetronome)
     setPlaybackClick(state?.playbackClick ?? false)
     setFreeform(state?.freeform ?? true)
     setImmediate(state?.immediate ?? false)
@@ -299,7 +300,7 @@ export function useLooper() {
         // Only the very first take has a count-in. The metronome can loop
         // independently for as long as the musician keeps playing.
         const bar = frames(bpm, 1) / RATE
-        const clicks = mode === 'Audio' || (countIn && mode === 'Off')
+        const clicks = mode === 'Audio' || countIn
         if (clicks) {
           const player = await play(routing, monitor(new Float32Array(), bpm, 1, 'Audio'), mode === 'Audio')
           if (!active()) return player.stop()

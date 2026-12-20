@@ -121,7 +121,7 @@ export function guide(
   const backingPass = monitor(backing, bpm, bars, mode)
   // Listen first so beat four of the count-in always leads into the take.
   if (learn) samples.set(backingPass)
-  if (count && mode !== 'Visual') samples.set(monitor(new Float32Array(), bpm, 1, 'Audio'), countStart)
+  if (count) samples.set(monitor(new Float32Array(), bpm, 1, 'Audio'), countStart)
   samples.set(backingPass, start)
   return { samples, start, countStart, count, length, learn, beats: beatSpan(length, bpm, bars) }
 }

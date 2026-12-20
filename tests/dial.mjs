@@ -18,6 +18,7 @@ try {
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       window.signal = this.buffer.getChannelData(0).some((v) => v !== 0)
+      window.guide = { loop: this.loop, duration: this.buffer.duration, signal: window.signal }
       return start.apply(this, args)
     }
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
@@ -39,11 +40,16 @@ try {
   await tap('Decrease BPM')
   assert.equal(await page.evaluate(() => window.opens), 0)
   await tap('Close')
-  assert.equal(await btn('Play loop').isDisabled(), true)
+  await btn('Loop setup').getByText('Visual', { exact: true }).waitFor()
+  assert.equal(await btn('Play loop').isDisabled(), false)
+  await page.evaluate(() => {
+    window.guide = null
+  })
   await tap('Record track 1')
   await page.getByText('Count in', { exact: true }).waitFor()
   const count = page.getByTestId('dial-count')
   await count.waitFor()
+  assert.deepEqual(await page.evaluate(() => window.guide), { loop: false, duration: 2.5, signal: true })
   await btn('Finish').waitFor()
   const rect = await btn('Finish').boundingBox()
   const points = []

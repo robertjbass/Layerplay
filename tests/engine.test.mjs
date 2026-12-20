@@ -79,7 +79,7 @@ test('48 kHz WAV roundtrip and capture rate conversion preserve duration', () =>
   assert.throws(() => readWav(new ArrayBuffer(36)), /PCM WAV/)
 })
 
-test('count-in is independent, visual is silent and the fourth beat leads into recording', () => {
+test('all modes count in audibly and only Audio continues clicking during recording', () => {
   for (const mode of ['Off', 'Visual', 'Audio']) {
     for (const count of [true, false]) {
       const plan = guide(97, 2, new Float32Array(), false, mode, count)
@@ -90,7 +90,7 @@ test('count-in is independent, visual is silent and the fourth beat leads into r
           assert.equal(clock.phase, 'Count in')
           assert.equal(clock.beat, i + 1)
         }
-        assert.equal(plan.samples.subarray(0, plan.count).some(Boolean), mode !== 'Visual')
+        assert.deepEqual(plan.samples.subarray(0, plan.count), monitor(new Float32Array(), 97, 1, 'Audio'))
       }
       assert.equal(guideClock(plan, plan.start, 2).phase, 'Recording')
       assert.equal(guideClock(plan, plan.start, 2).beat, 1)

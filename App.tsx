@@ -256,8 +256,7 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
         </Svg>
         {beat > 0 &&
           fraction < 1 &&
-          (recording || phase === 'Count in' || l.playing) &&
-          (dialBeats === 4 || l.mode !== 'Off') && (
+          (phase === 'Count in' || ((recording || l.playing) && l.mode !== 'Off')) && (
             <DialCount position={fraction * dialBeats} bpm={l.bpm} size={size} color={color} />
           )}
         <Btn
@@ -689,6 +688,7 @@ function LoopSetup({ l }: { l: Looper }) {
             {l.countIn && <Check size={15} color={ink} strokeWidth={3} />}
           </View>
           <Text style={s.body}>4-beat count-in</Text>
+          {l.countIn && <Volume2 color={dim} size={16} />}
         </Btn>
         <Text style={s.caption}>{l.countIn ? 'On' : 'Off'}</Text>
       </View>
@@ -1445,9 +1445,9 @@ function Studio() {
                     </Text>
                   )}
                   <Text style={s.body}>
-                    Visual mode lights the beats silently. Audio mode plays a click. Count-in adds four
-                    beats before recording, even with the metronome off. With bleed reduction, stay quiet
-                    for the listening pass before the count-in.
+                    Count-in gives you four clicks and flashes before recording. Visual keeps the pulse
+                    going silently. Audio adds a click on each beat. With bleed reduction, stay quiet for
+                    the listening pass before the count-in.
                   </Text>
                   <Text style={s.body}>
                     Completed loops save locally in My Loops. Export a WAV to share your mix.
