@@ -2,8 +2,7 @@ name: Android beta
 on:
   workflow_dispatch:
   push:
-    branches: [feature/layerplay-mvp]
-    paths: [.github/workflows/android-beta.yml]
+    branches: [main]
 
 permissions:
   contents: read

@@ -116,3 +116,11 @@ For native routing, use a [custom Expo build](https://docs.expo.dev/develop/deve
 ## Name
 
 As of December 20, 2026, US [Apple](https://itunes.apple.com/search?term=Layerplay&entity=software&country=us&limit=100) and [Google Play](https://play.google.com/store/search?q=Layerplay&c=apps&hl=en_US&gl=US) searches showed no exact Layerplay app title. [LayerPlay](https://www.layerplay.com/) is used by an existing décor business. The name and package IDs are provisional. No name has been reserved or legally cleared.
+
+## Private Android beta
+
+Open a pull request to `main` for each change. GitHub Actions type-checks the project, runs the unit tests, builds the web app and runs the six browser suites with simulated audio. These checks do not exercise a physical phone.
+
+Every push to `main` builds a signed APK for ARM Android phones. You can also run **Android beta** manually from Actions. Download the **Layerplay-Android-Beta** artifact from a successful run, unzip it and open **Layerplay-Beta.apk** on your phone. For a tagged private prerelease, download the APK directly from its GitHub release page while signed in. The beta does not require Expo Go or a development server.
+
+The beta uses `app.layerplay.looper.beta` and separate storage. Export important mixes in Expo Go before switching. Install updates over the existing beta to keep local sessions. Uninstalling deletes local data. The test signing key is stored as the repository secret `ANDROID_BETA_KEYSTORE`. Keep the original key for updates and use a separate signing identity for production. Neither workflow submits to a public store.
