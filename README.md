@@ -6,15 +6,15 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 
 Open [Layerplay Android releases](https://github.com/robertjbass/Layerplay-Releases/releases) on your Android phone. No sign-in is required. Open the newest beta and download **Layerplay-Beta.apk** under **Assets**. Install over your existing beta to keep your projects. Allow microphone access when you record. The installed app works offline.
 
-**Upgrading from Beta 1 or 2?** Install Beta 3 manually once. The earlier versions cannot discover the public feed.
+**Upgrading from Beta 1 or 2?** Install the latest beta manually once. The earlier versions cannot discover the public feed.
 
-Starting with Beta 3, stop playback and open **Audio settings → Check for updates**. Tap **Download & install** when a newer release appears. If Android asks you to allow this source, grant permission and return to Layerplay to retry. Android asks for confirmation before it updates the app. The installer checks the checksum, Android package, version and signing certificate. The update check uses GitHub’s public releases API without credentials.
+Starting with Beta 3, stop playback and open **Audio settings → Check for updates**. Tap **Download & install** when a newer release appears. If Android asks you to allow this source, grant permission and return to Layerplay to retry. Android asks for confirmation before it updates the app. The installer checks the checksum, Android package, version and signing certificate. The update check uses GitHub’s public releases API without credentials. From Beta 4 onward, reopen **Audio settings** after installation to confirm the installed beta number and full version.
 
 ## Play a loop
 
 Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, wait for four clicks, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
 
-Tap the sliders in the upper right, then choose a **Performance layout** in **Audio settings**. [Studio](docs/performance-preview.png) opens by default with the large dial first. [Mixer](docs/mixer-preview.png) puts the waveforms and beat ruler first, with a smaller dial. You can switch while playing or paused. The choice stays on this device across projects. Both layouts use the same tracks, controls and timing.
+Tap the sliders in the upper right, then choose a **Performance layout** in **Audio settings**. [Studio](docs/performance-preview.png) opens by default with the large dial first. [Mixer](docs/mixer-preview.png) puts the waveforms and beat ruler first, with a smaller dial. Choose **Dark** or **Light** beneath the layout. Studio starts dark and Mixer starts light. Each remembers its own color mode on this device across projects. You can switch while playing or paused. Both layouts use the same tracks, controls and timing.
 
 The active track displays a [rolling waveform](docs/layering-preview.png) from the microphone during recording. Layerplay requests that the display stay awake through count-in, recording, layering, trim preview and playback. Pause or stop to release the request. Keep the app in the foreground. Locking the phone manually or switching apps can still interrupt a take.
 
@@ -72,13 +72,15 @@ Once you have a phrase, tap the [green button above the dial](docs/layering-prev
 
 A manually triggered count-in runs once. **Finish** keeps the partial pass and goes back to playback. **Cancel** drops the current partial pass. Completed passes save as you go. **Undo** after an overdub removes the grouped overdub. A new-track pass can be muted or undone separately. In Preset, use **Add track** to arm a new layer. Explicitly replacing an existing take still records once.
 
+With a count-in on the first Freeform take, a positive recording offset now moves the start while keeping Finish at the tap. Without a manual offset, Layerplay looks for a distinct first note after a short quiet lead (30–350 ms, less than a beat). It only adjusts automatically if the first note and Finish agree within 35 ms on a whole number of beats. This can mistake a deliberate short rest for latency. **Trim → Full loop** restores the original. For an existing take with a clear short gap, try **Trim → Start at first note → Hear join** before applying. If the guitar keeps landing late, calibrate with the same headphones.
+
 Use wired headphones or interface monitoring. Freeform skips the extra speaker-bleed listening pass. Trim opens from track details and starts in Fine mode.
 
 Freeform is limited by available memory and recording storage. It is intended for short musical phrases. When the platform makes live PCM available, Layer immediately keeps the microphone running through the handoff. If a device requires a finalized WAV, the capture restarts for the new layer, which may introduce a gap. The browser tests verify both transitions with synthetic input. Check timing on the intended phone before using it live.
 
 ### Trim a take
 
-Tap the recorded track and choose **Trim loop**. Tap the waveform or drag the **Scrub** bar to start listening at that position. Scrubbing never changes the selection. Dragging the waveform while zoomed pans the view. [Play](docs/trim-preview.png) repeats your selection. **Hear join** begins near the end so you can hear it wrap around. If the entire mix is muted or turned down, preview temporarily solos this track. **Apply trim** commits the selection. Closing without applying discards the draft.
+Tap the recorded track and choose **Trim loop**. Tap the waveform or drag the time slider to place the cursor silently. Press **Play** to listen from there. **Pause** holds the position, and the square **Stop** button returns to the selection start. Scrubbing never changes the selection. Dragging the waveform while zoomed pans the view. [Play](docs/trim-preview.png) repeats your selection. **Hear join** begins near the end so you can hear it wrap around. If the entire mix is muted or turned down, preview temporarily solos this track. **Apply trim** commits the selection. Closing without applying discards the draft.
 
 - If a Freeform selection runs slightly past a full 4/4 bar, [**Smooth to bar**](docs/smooth-preview.png) offers to fade the extra audio over the opening. The suggested length uses the selected tempo and start point. The overage must be at most one beat and no more than half a second. At 96 BPM, a 30.21-second take can repeat every 30 seconds with a 210 ms overlap. Use **Hear join** to compare before applying. Moving a trim point clears the overlap.
 - Tap **Start** or **End**, then use **+** and **−** to [zoom up to 32×](docs/trim-zoom.png). Drag the waveform to pan or tap **Fit** to see the whole recording. Zoom does not change the trim points.

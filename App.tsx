@@ -37,6 +37,8 @@ import {
   Plus,
   Repeat2,
   SlidersHorizontal,
+  Moon,
+  Sun,
   Square,
   Trash2,
   Undo2,
@@ -245,7 +247,7 @@ function DialCount({
 function Turntable({ l, size, record, theme }: { l: Looper; size: number; record(): void; theme: Theme }) {
   const { phase, fraction, beat } = l.clock
   const dialBeats = phase === 'Count in' ? 4 : l.beats
-  const light = theme === mixerTheme
+  const light = theme === lightTheme
   const color = light
     ? l.filled && !l.busy
       ? theme.guide
@@ -1231,7 +1233,7 @@ function description(m: Looper['library']['items'][number]) {
   )
 }
 
-const studioTheme = {
+const darkTheme = {
   page: ink,
   text: white,
   soft: dim,
@@ -1243,7 +1245,7 @@ const studioTheme = {
   track: colors,
   ruler: '#96989b',
 }
-const mixerTheme = {
+const lightTheme = {
   page: '#faf8f2',
   text: '#192320',
   soft: '#56625e',
@@ -1255,47 +1257,70 @@ const mixerTheme = {
   track: ['#da4d20', '#08755f', '#8255bd', '#9a6315'],
   ruler: '#717a72',
 }
-type Theme = typeof studioTheme
+type Theme = typeof darkTheme
 
 function LayoutPicker({ setting }: { setting: ReturnType<typeof usePerformanceLayout> }) {
+  const controls = [
+    {
+      label: 'Studio layout',
+      text: 'Studio',
+      icon: Disc3,
+      active: setting.layout === 'Studio',
+      tap: () => setting.choose('Studio'),
+    },
+    {
+      label: 'Mixer layout',
+      text: 'Mixer',
+      icon: AudioLines,
+      active: setting.layout === 'Mixer',
+      tap: () => setting.choose('Mixer'),
+    },
+    {
+      label: 'Dark mode',
+      text: 'Dark',
+      icon: Moon,
+      active: !setting.light,
+      tap: () => setting.appearance('Dark'),
+    },
+    {
+      label: 'Light mode',
+      text: 'Light',
+      icon: Sun,
+      active: setting.light,
+      tap: () => setting.appearance('Light'),
+    },
+  ]
   return (
-    <View style={{ gap: 9 }}>
+    <View style={{ gap: 8 }}>
       <Text style={s.eyebrow}>PERFORMANCE LAYOUT</Text>
-      <View style={[s.row, { backgroundColor: ink, borderRadius: 14, padding: 4, gap: 4 }]}>
-        {(['Studio', 'Mixer'] as const).map((option) => {
-          const active = setting.layout === option
-          const Icon = option === 'Studio' ? Disc3 : AudioLines
-          return (
+      {[controls.slice(0, 2), controls.slice(2)].map((row, i) => (
+        <View key={i} style={[s.row, { backgroundColor: ink, borderRadius: 14, padding: 4, gap: 4 }]}>
+          {row.map(({ label, text, active, tap, icon: Icon }) => (
             <Pressable
-              key={option}
+              key={label}
               accessibilityRole="button"
-              accessibilityLabel={option + ' layout'}
+              accessibilityLabel={label}
               accessibilityState={{ selected: active }}
-              onPress={() => setting.choose(option)}
+              onPress={tap}
               style={[
                 s.row,
                 s.center,
                 {
                   flex: 1,
-                  height: 46,
+                  height: 44,
                   gap: 7,
                   borderRadius: 11,
-                  backgroundColor: active ? (option === 'Studio' ? '#78ddbd' : '#faf8f2') : 'transparent',
+                  backgroundColor: active ? (i === 0 ? '#78ddbd' : white) : 'transparent',
                 },
               ]}
             >
-              <Icon color={active ? ink : dim} size={19} />
-              <Text style={[s.main, { color: active ? ink : dim }]}>{option}</Text>
+              <Icon color={active ? ink : dim} size={18} />
+              <Text style={[s.main, { color: active ? ink : dim }]}>{text}</Text>
             </Pressable>
-          )
-        })}
-      </View>
-      <Text style={s.caption}>
-        {setting.error ||
-          (setting.layout === 'Studio'
-            ? 'Dark layout with a large recording dial.'
-            : 'Light layout with tracks first and a compact dial.')}
-      </Text>
+          ))}
+        </View>
+      ))}
+      <Text style={s.caption}>{setting.error || 'Each layout remembers its own color mode.'}</Text>
     </View>
   )
 }
@@ -1366,7 +1391,7 @@ function TimingStrip({
                   style={{
                     fontFamily: bold,
                     fontSize: 22,
-                    color: lit ? (theme === mixerTheme ? white : ink) : theme.soft,
+                    color: lit ? (theme === lightTheme ? white : ink) : theme.soft,
                   }}
                 >
                   {i + 1}
@@ -1443,6 +1468,7 @@ const BeatRuler = memo(function BeatRuler({ beats, theme }: { beats: number; the
 })
 
 function TrackPanel({
+  mixer,
   l,
   theme,
   desktop,
@@ -1452,13 +1478,13 @@ function TrackPanel({
 }: {
   l: Looper
   theme: Theme
+  mixer: boolean
   desktop: boolean
   small: boolean
   details(): void
   clear(): void
 }) {
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const mixer = theme === mixerTheme
   const status = l.clock.phase
   const rolling = l.playing || l.paused || status === 'Recording' || status === 'Layering'
   return (
@@ -1557,7 +1583,13 @@ function TrackPanel({
                     {live ? (
                       <LiveWave input={l.input} color={c} />
                     ) : (
-                      <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} light={mixer} />
+                      <Wave
+                        beats={l.beats}
+                        track={track}
+                        color={c}
+                        reduce={l.reduce}
+                        light={theme === lightTheme}
+                      />
                     )}
                     {has && rolling && !live && (
                       <View
@@ -1631,7 +1663,7 @@ function PerformanceScreen() {
   const small = availableHeight < 760 && !desktop
   const layout = usePerformanceLayout()
   const mixer = layout.layout === 'Mixer'
-  const theme = mixer ? mixerTheme : studioTheme
+  const theme = layout.light ? lightTheme : darkTheme
   const activeColor = theme.track[l.selected % theme.track.length]
   const [overlay, open] = useState<'setup' | 'settings' | 'track' | 'trim' | 'clear' | 'retake' | null>(
     null,
@@ -1753,6 +1785,7 @@ function PerformanceScreen() {
   )
   const tracks = (
     <TrackPanel
+      mixer={mixer}
       l={l}
       theme={theme}
       small={small}
@@ -1767,7 +1800,7 @@ function PerformanceScreen() {
       testID={mixer ? 'layout-mixer' : 'layout-studio'}
     >
       {(l.busy || l.playing) && <KeepAudioAwake />}
-      <StatusBar barStyle={mixer ? 'dark-content' : 'light-content'} />
+      <StatusBar barStyle={layout.light ? 'dark-content' : 'light-content'} />
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View
           style={{
@@ -1888,12 +1921,12 @@ function PerformanceScreen() {
               </Btn>
             )}
             {!!l.warning && !panel && (
-              <Text accessibilityRole="alert" style={s.error}>
+              <Text accessibilityRole="alert" style={[s.error, { color: theme.hot }]}>
                 {l.warning}
               </Text>
             )}
             {!!l.message && !panel && (
-              <Text accessibilityRole="alert" style={s.error}>
+              <Text accessibilityRole="alert" style={[s.error, { color: theme.hot }]}>
                 {l.message}
               </Text>
             )}
@@ -1903,7 +1936,13 @@ function PerformanceScreen() {
       <Modal visible={!!panel} transparent onRequestClose={dismiss} animationType="none">
         <View style={[s.center, { backgroundColor: '#050506ba', flex: 1, padding: 16 }]}>
           <Pressable accessibilityLabel="Dismiss" onPress={dismiss} style={StyleSheet.absoluteFill} />
-          <View style={[s.modal, panel === 'trim' && { maxWidth: 590, maxHeight: '97%', padding: 14 }]}>
+          <View
+            style={[
+              s.modal,
+              width < 370 && { paddingHorizontal: 14 },
+              panel === 'trim' && { maxWidth: 590, maxHeight: '97%', padding: 14 },
+            ]}
+          >
             <View style={s.between}>
               <Text style={[s.main, { fontSize: 22 }]}>
                 {panel === 'welcome' || panel === 'library'
@@ -1925,6 +1964,9 @@ function PerformanceScreen() {
               </Btn>
             </View>
             <ScrollView
+              testID="panel-scroll"
+              showsVerticalScrollIndicator={false}
+              showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: 16, paddingVertical: 12 }}
             >

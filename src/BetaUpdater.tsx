@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Linking, Platform, Pressable, Text, View } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import { File, Paths } from 'expo-file-system'
-import { latestBeta, releaseApi, releases } from './updates'
+import { installedBetaLabel, latestBeta, releaseApi, releases } from './updates'
 
 type Installer = {
   betaVersion?(): string | null
@@ -93,7 +93,12 @@ export function BetaUpdater({ disabled }: { disabled: boolean }) {
   return (
     <View style={{ gap: 7 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ color: '#c4c4cb', fontSize: 13, flex: 1 }}>Layerplay {current}</Text>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={{ color: '#78ddbd', fontWeight: '600', fontSize: 15 }}>
+            {installedBetaLabel(current)}
+          </Text>
+          <Text style={{ color: '#c4c4cb', fontSize: 13 }}>{current}</Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           disabled={disabled || pending}

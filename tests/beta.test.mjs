@@ -2,7 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { frames, guide, monitor } from '../src/audio.ts'
 import { addPass, readPass } from '../src/layers.ts'
-import { latestBeta, isNewer, releaseApi, releases } from '../src/updates.ts'
+import { installedBetaLabel, latestBeta, isNewer, releaseApi, releases } from '../src/updates.ts'
+
+test('installed label reflects the device version even when a newer beta exists', () => {
+  assert.equal(installedBetaLabel('0.1.0-beta.4'), 'Beta 4 installed')
+  assert.equal(installedBetaLabel('0.2.0-beta.12'), 'Beta 12 installed')
+  assert.equal(installedBetaLabel('unknown'), 'Installed version')
+})
 
 test('only newer published betas with verifiable assets qualify, including prereleases', () => {
   const asset = { name: 'Layerplay-Beta.apk', state: 'uploaded', digest: 'sha256:' + 'b'.repeat(64) }

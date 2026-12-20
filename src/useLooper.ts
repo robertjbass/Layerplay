@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { countedTake } from './trim'
 import { addPass, readPass } from './layers'
 import { useLibrary } from './useLibrary'
 import { AppState, Platform } from 'react-native'
@@ -462,8 +463,8 @@ export function useLooper() {
     stop()
     const id = ++generation.current
     const active = () => generation.current === id
-    const tail =
-      (Platform.OS === 'web' ? 0.012 : Platform.OS === 'android' ? 0.12 : 0.04) + Math.max(0, offset / 1000)
+    const tailOffset = countIn ? 0 : Math.max(0, offset / 1000)
+    const tail = (Platform.OS === 'web' ? 0.012 : Platform.OS === 'android' ? 0.12 : 0.04) + tailOffset
     const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
     note('')
     finishedAt.current = null
@@ -545,7 +546,7 @@ export function useLooper() {
           // live file has not caught up, re-arm below before playing the mix.
           try {
             const snapshot = await mic.snapshot()
-            if (snapshot.length >= Math.round((boundary + offset / 1000) * RATE) - 128) {
+            if (snapshot.length >= Math.round((boundary + tailOffset) * RATE) - 128) {
               pcm = snapshot
               continued = true
             }
@@ -557,7 +558,9 @@ export function useLooper() {
         if (!pcm) pcm = await mic.finish()
         if (!active()) return
         // Without a timing reference, shifting the first phrase can cut off the attack.
-        const take = captureRange(pcm, start, boundary, clicks ? offset : 0)
+        const take = countIn
+          ? countedTake(pcm, start, boundary, bpm, offset)
+          : captureRange(pcm, start, boundary, clicks ? offset : 0)
         base = tracks.slice()
         base[selected] = { ...empty(), take }
         previous(tracks)

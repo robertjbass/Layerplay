@@ -103,7 +103,7 @@ try {
   await click('Restore full loop')
   await click('End earlier')
   await click('Preview trim')
-  await until('Stop preview')
+  await until('Pause preview')
   await page.waitForTimeout(430)
   await snap('trim')
   await click('Stop preview')

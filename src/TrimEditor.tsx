@@ -1,10 +1,19 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Line, Path } from 'react-native-svg'
-import { ChevronLeft, ChevronRight, Play, Square, Plus, Minus } from 'lucide-react-native'
+import { ChevronLeft, ChevronRight, Pause, Play, Square, Plus, Minus } from 'lucide-react-native'
 import { RATE, type Region, type Take } from './audio'
 
-import { clamp, moveEdge, noteStarts, smoothBar, windowAt, type Edge, type Snap } from './trim'
+import {
+  clamp,
+  firstNoteStart,
+  moveEdge,
+  noteStarts,
+  smoothBar,
+  windowAt,
+  type Edge,
+  type Snap,
+} from './trim'
 type Props = {
   take: Take
   region: Region
@@ -118,24 +127,23 @@ export function TrimEditor({
   const ratio = (frame: number) => (frame - view.from) / size
   const start = clamp(ratio(draft.from), 0, 1)
   const end = clamp(ratio(draft.to), 0, 1)
-  const [scrub, setScrub] = useState<number>()
-  const cursor = scrub ?? (playing ? progress : 0)
+  // Keep a source-frame position so resizing a selection doesn't move a paused note.
+  const [parked, park] = useState<number>()
+  const inside = parked !== undefined && parked >= draft.from && parked < draft.to
+  const cursor = playing ? progress : inside ? (parked - draft.from) / span : 0
   const head = ratio(draft.from + cursor * span)
-  // Seek once on release. Rebuilding long mixes on every pointer event would
-  // repeatedly start players and make fine positioning very difficult.
-  const seek = useRef(0)
   const anchor = useRef(0)
   const dragged = useRef(false)
-  const latest = useRef({ draft, playing, stop, preview })
-  latest.current = { draft, playing, stop, preview }
+  const latest = useRef({ playing, stop })
+  latest.current = { playing, stop }
   function moveCursor(fraction: number) {
-    seek.current = clamp(fraction, 0, 1 - 1 / span)
-    setScrub(seek.current)
+    park(draft.from + clamp(Math.round(fraction * span), 0, span - 1))
   }
-  function audition() {
-    const { draft, preview } = latest.current
-    setScrub(undefined)
-    preview(draft, false, ((draft.to - draft.from) * seek.current) / RATE)
+  function togglePreview() {
+    if (playing) {
+      moveCursor(progress)
+      stop()
+    } else preview(draft, false, (cursor * span) / RATE)
   }
   const [railWidth, setRailWidth] = useState(1)
   const rail = useMemo(
@@ -148,11 +156,9 @@ export function TrimEditor({
           moveCursor(anchor.current / railWidth)
         },
         onPanResponderMove: (_, g) => moveCursor((anchor.current + g.dx) / railWidth),
-        onPanResponderRelease: audition,
-        onPanResponderTerminate: () => setScrub(undefined),
         onPanResponderTerminationRequest: () => false,
       }),
-    [railWidth, span],
+    [railWidth, span, draft.from],
   )
   const fineMs = zoom >= 8 ? 1 : zoom >= 4 ? 5 : 10
   const dragStart = useRef(0)
@@ -160,6 +166,7 @@ export function TrimEditor({
   visible.current = view
   const dragView = useRef(view)
   const hits = useMemo(() => noteStarts(pcm), [pcm])
+  const firstNote = useMemo(() => (freeform ? firstNoteStart(pcm, bpm) : undefined), [pcm, bpm, freeform])
   const marks = useMemo(() => {
     const stride = size / step > 16 ? Math.ceil(size / step / 16) * 4 : 1
     const grid = []
@@ -207,11 +214,11 @@ export function TrimEditor({
           else setView(windowAt(total, total / size, dragView.current.from - (g.dx * size) / width, 0))
         },
         onPanResponderRelease: () => {
-          if (!dragged.current)
+          if (!dragged.current) {
+            if (latest.current.playing) latest.current.stop()
             moveCursor((dragView.current.from + (size * anchor.current) / width - draft.from) / span)
-          if (!dragged.current || size === total) audition()
+          }
         },
-        onPanResponderTerminate: () => setScrub(undefined),
         onPanResponderTerminationRequest: () => false,
       }),
     [width, size, total, span, draft.from],
@@ -264,21 +271,29 @@ export function TrimEditor({
     <View style={{ gap: 9 }}>
       <View style={t.row}>
         {btn(
-          playing ? 'Stop preview' : 'Preview trim',
+          playing ? 'Pause preview' : 'Preview trim',
           <>
             {playing ? (
-              <Square size={17} color="#141517" fill="#141517" />
+              <Pause size={17} color="#141517" fill="#141517" />
             ) : (
               <Play size={17} color="#141517" fill="#141517" />
             )}
-            <Text style={[t.text, { color: '#141517' }]}>
-              {playing ? 'Stop' : 'Play'} · {(span / RATE).toFixed(2)}s
-            </Text>
+            <Text style={[t.text, { color: '#141517' }]}>{playing ? 'Pause' : 'Play'}</Text>
           </>,
-          () => (playing ? stop() : preview(draft)),
+          togglePreview,
           true,
           false,
           1.3,
+        )}
+        {btn(
+          'Stop preview',
+          <Square size={15} color="white" fill="white" />,
+          () => {
+            stop()
+            park(undefined)
+          },
+          false,
+          !playing && !inside,
         )}
         {btn('Preview loop join', 'Hear join', () => preview(draft, true), false, false, 1)}
       </View>
@@ -309,7 +324,7 @@ export function TrimEditor({
             />
           </View>
         </View>
-        <Text style={[t.info, { marginLeft: 2 }]}>Scrub</Text>
+        <Text style={[t.info, { marginLeft: 2 }]}>/ {(span / RATE).toFixed(2)}s</Text>
       </View>
       {!!message && <Text style={[t.info, { color: '#ff9873' }]}>{message}</Text>}
       <View style={t.row}>
@@ -380,7 +395,7 @@ export function TrimEditor({
               borderBottomWidth: 2,
             }}
           />
-          {(playing || scrub !== undefined) && head >= 0 && head <= 1 && (
+          {(playing || inside) && head >= 0 && head <= 1 && (
             <View
               pointerEvents="none"
               style={{
@@ -493,6 +508,20 @@ export function TrimEditor({
           </View>
         )
       })}
+      {draft.from === 0 && firstNote !== undefined && draft.to - firstNote >= RATE * 0.1 && (
+        <View style={t.row}>
+          {btn('Start at first note', 'Start at first note', () => {
+            stop()
+            park(undefined)
+            setDraft({ from: firstNote, to: draft.to })
+            setView({ from: 0, to: total })
+            setFocus('from')
+          })}
+          <Text style={[t.info, { flex: 1 }]}>
+            Skip {Math.round((firstNote * 1000) / RATE)} ms at the start
+          </Text>
+        </View>
+      )}
       {smooth?.overlap ? (
         <View style={t.row}>
           {btn(
@@ -518,6 +547,7 @@ export function TrimEditor({
           'Full loop',
           () => {
             stop()
+            park(undefined)
             setDraft({ from: 0, to: total })
             zoomTo(1)
           },
