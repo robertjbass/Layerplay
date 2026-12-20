@@ -29,6 +29,7 @@ import {
   Play,
   Plus,
   SlidersHorizontal,
+  Scissors,
   Square,
   Trash2,
   Undo2,
@@ -36,6 +37,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react-native'
+import { TrimEditor } from './src/TrimEditor'
 import { system, useLooper } from './src/useLooper'
 import { type Track } from './src/audio'
 
@@ -86,7 +88,7 @@ const Dial = memo(function Dial({ beats }: { beats: number }) {
       ))}
       <Circle cx="150" cy="150" r="78" fill="#222327" stroke="#0e0f10" strokeWidth={4} />
       {Array.from({ length: 96 }, (_, i) => {
-        const strong = i % (96 / beats) === 0
+        const strong = Math.abs((i * beats) / 96 - Math.round((i * beats) / 96)) < beats / 192
         return (
           <Line
             key={i}
@@ -108,7 +110,8 @@ const Dial = memo(function Dial({ beats }: { beats: number }) {
 function Turntable({ l, size, record }: { l: Looper; size: number; record(): void }) {
   const { phase, fraction, beat } = l.clock
   const color = colors[l.selected % colors.length]
-  const label = l.busy ? 'Cancel' : l.tracks[l.selected].take ? 'Retake' : 'Record'
+  const recording = phase === 'Recording'
+  const label = recording ? 'Finish' : l.busy ? 'Cancel' : l.tracks[l.selected].take ? 'Retake' : 'Record'
   return (
     <View
       style={[
@@ -122,7 +125,7 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
       </Btn>
       <View style={[s.center, { width: size, height: size }]}>
         <View style={StyleSheet.absoluteFill}>
-          <Dial beats={l.bars * 4} />
+          <Dial beats={l.beats} />
         </View>
         <Svg viewBox="0 0 300 300" width="100%" height="100%" style={StyleSheet.absoluteFill}>
           <G rotation={-90} origin="150,150">
@@ -148,8 +151,8 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
           />
         </Svg>
         <Btn
-          action={record}
-          label={l.busy ? 'Cancel take' : label + ' track ' + (l.selected + 1)}
+          action={recording ? l.finish : record}
+          label={recording ? 'Finish' : l.busy ? 'Cancel take' : label + ' track ' + (l.selected + 1)}
           style={{
             width: size * 0.475,
             height: size * 0.475,
@@ -178,17 +181,19 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
         </Btn>
       </View>
       <Btn
-        label={l.playing ? 'Stop loop' : 'Play loop'}
+        label={recording ? 'Cancel take' : l.playing ? 'Stop loop' : 'Play loop'}
         style={s.side}
-        disabled={(!l.filled && l.mode === 'Off') || l.busy}
-        action={() => (l.playing ? l.stop() : l.listen())}
+        disabled={!recording && ((!l.filled && l.mode === 'Off') || l.busy)}
+        action={() => (recording || l.playing ? l.stop() : l.listen())}
       >
-        {l.playing ? (
+        {recording ? (
+          <X size={22} color={white} />
+        ) : l.playing ? (
           <Square color={white} fill={white} size={21} />
         ) : (
           <Play size={23} color={white} fill={white} />
         )}
-        <Text style={s.caption}>{l.playing ? 'Stop' : 'Play'}</Text>
+        <Text style={s.caption}>{recording ? 'Cancel' : l.playing ? 'Stop' : 'Play'}</Text>
       </Btn>
     </View>
   )
@@ -198,8 +203,10 @@ const Wave = memo(function Wave({
   track,
   color,
   reduce,
+  beats,
 }: {
   track: Track
+  beats: number
   color: string
   reduce: boolean
 }) {
@@ -218,6 +225,17 @@ const Wave = memo(function Wave({
   }, [track.take, reduce])
   return (
     <Svg width="100%" height={40} viewBox="0 0 270 40" preserveAspectRatio="none">
+      {Array.from({ length: Math.ceil(beats) - 1 }, (_, i) => (
+        <Line
+          key={i}
+          x1={(270 * (i + 1)) / beats}
+          x2={(270 * (i + 1)) / beats}
+          y1="0"
+          y2="40"
+          stroke={(i + 1) % 4 === 0 ? '#939598' : '#56585d'}
+          strokeWidth={1}
+        />
+      ))}
       {path ? (
         <Path d={path} stroke={color} strokeWidth={1.8} />
       ) : (
@@ -283,7 +301,7 @@ function Studio() {
   const { width, height } = useWindowDimensions()
   const desktop = width >= 870
   const small = height < 760 && !desktop
-  const [panel, open] = useState<'settings' | 'track' | 'clear' | 'retake' | null>(null)
+  const [panel, open] = useState<'settings' | 'track' | 'trim' | 'clear' | 'retake' | null>(null)
   const current = l.tracks[l.selected]
   const color = colors[l.selected % colors.length]
   const status = l.clock.phase
@@ -294,7 +312,9 @@ function Studio() {
       : status === 'Count in'
         ? 'Count in'
         : status === 'Recording'
-          ? 'Play now'
+          ? l.voiceActive
+            ? 'Say “stop loop”'
+            : 'Play now'
           : status === 'Playing'
             ? l.filled
               ? 'Looping'
@@ -306,7 +326,15 @@ function Studio() {
     ? Math.min(316, width * 0.295)
     : Math.max(156, Math.min(small ? 180 : 228, width - 156))
   const record = () => (l.busy ? l.stop() : current.take ? open('retake') : l.record())
-  const dismiss = () => open(null)
+  const dismiss = () => {
+    if (panel === 'trim') l.stop()
+    open(null)
+  }
+  const trim = (index: number) => {
+    l.stop()
+    l.select(index)
+    open('trim')
+  }
   return (
     <SafeAreaView style={s.page}>
       <StatusBar barStyle="light-content" />
@@ -539,7 +567,7 @@ function Studio() {
                           {String(i + 1).padStart(2, '0')}
                         </Text>
                         <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
-                          <Wave track={track} color={c} reduce={l.reduce} />
+                          <Wave beats={l.beats} track={track} color={c} reduce={l.reduce} />
                           {(l.playing || status === 'Recording') && (has || (active && l.busy)) && (
                             <View
                               style={{
@@ -555,6 +583,14 @@ function Studio() {
                       </Btn>
                       {has ? (
                         <>
+                          <Btn
+                            label={'Trim track ' + (i + 1)}
+                            action={() => trim(i)}
+                            disabled={l.busy}
+                            style={s.hit}
+                          >
+                            <Scissors size={17} color={dim} />
+                          </Btn>
                           <Btn
                             label={(track.muted ? 'Unmute' : 'Mute') + ' track ' + (i + 1)}
                             style={s.hit}
@@ -684,23 +720,41 @@ function Studio() {
       <Modal visible={!!panel} transparent onRequestClose={dismiss} animationType="fade">
         <View style={[s.center, { backgroundColor: '#050506ba', flex: 1, padding: 16 }]}>
           <Pressable accessibilityLabel="Dismiss" onPress={dismiss} style={StyleSheet.absoluteFill} />
-          <View style={s.modal}>
+          <View style={[s.modal, panel === 'trim' && { maxWidth: 590 }]}>
             <View style={s.between}>
               <Text style={[s.main, { fontSize: 22 }]}>
                 {panel === 'settings'
                   ? 'Audio settings'
-                  : panel === 'clear'
-                    ? 'Clear all tracks?'
-                    : panel === 'retake'
-                      ? 'Replace track ' + (l.selected + 1) + '?'
-                      : 'Track ' + String(l.selected + 1).padStart(2, '0')}
+                  : panel === 'trim'
+                    ? 'Trim loop · Track ' + (l.selected + 1)
+                    : panel === 'clear'
+                      ? 'Clear all tracks?'
+                      : panel === 'retake'
+                        ? 'Replace track ' + (l.selected + 1) + '?'
+                        : 'Track ' + String(l.selected + 1).padStart(2, '0')}
               </Text>
               <Btn label="Close" style={s.hit} action={dismiss}>
                 <X color={dim} size={22} />
               </Btn>
             </View>
             <ScrollView contentContainerStyle={{ gap: 16, paddingVertical: 12 }}>
-              {panel === 'settings' ? (
+              {panel === 'trim' && current.take ? (
+                <TrimEditor
+                  take={current.take}
+                  region={l.region}
+                  bars={l.bars}
+                  color={color}
+                  playing={l.playing}
+                  progress={l.clock.fraction}
+                  reduce={l.reduce}
+                  stop={l.stop}
+                  preview={l.previewTrim}
+                  apply={(range) => {
+                    open(null)
+                    l.applyTrim(range)
+                  }}
+                />
+              ) : panel === 'settings' ? (
                 <>
                   <Text style={s.eyebrow}>RECORDING INPUT</Text>
                   {[system, ...l.devices].map((d) => (
@@ -724,6 +778,31 @@ function Studio() {
                       ? 'Android chooses the recording source. Connect a USB interface before recording. Bluetooth mic selection is unavailable here.'
                       : 'Connect your USB interface or pair a Bluetooth microphone, then check for inputs. Wireless audio can add delay.'}
                   </Text>
+                  <Text style={s.eyebrow}>HANDS-FREE STOP</Text>
+                  {Platform.OS === 'web' ? (
+                    <>
+                      <Btn
+                        label={l.voice ? 'Disable voice stop' : 'Enable voice stop'}
+                        disabled={l.checkingVoice}
+                        style={[s.settings, s.between]}
+                        action={l.toggleVoice}
+                      >
+                        <Text style={s.body}>Say “stop loop”</Text>
+                        <Text style={[s.main, { color: l.voice ? accent : dim }]}>
+                          {l.checkingVoice ? 'Checking…' : l.voice ? 'On' : 'Off'}
+                        </Text>
+                      </Btn>
+                      <Text style={s.body}>
+                        Experimental. Uses installed US English recognition on this device during the take
+                        only. Your voice may be recorded. Trim it out with the scissors.
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={s.body}>
+                      With {Platform.OS === 'ios' ? 'Voice Control' : 'Voice Access'} enabled, try saying
+                      “Tap Finish” during a take. Microphone sharing varies by device.
+                    </Text>
+                  )}
                   {!!l.message && <Text style={s.error}>{l.message}</Text>}
                   <Text style={s.eyebrow}>RECORDING OFFSET</Text>
                   <Step value={l.offset} unit="ms" min={-100} max={300} step={10} action={l.setOffset} />
@@ -750,6 +829,9 @@ function Studio() {
                       action={(n) => l.edit(l.selected, { gain: n / 100 })}
                     />
                   </View>
+                  <Btn label="Trim loop" style={s.settings} action={() => trim(l.selected)}>
+                    <Text style={s.main}>Trim loop</Text>
+                  </Btn>
                   <Btn label="Replace take" style={s.settings} action={() => open('retake')}>
                     <Text style={s.main}>Record again</Text>
                   </Btn>

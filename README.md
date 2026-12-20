@@ -13,6 +13,20 @@ A multitrack guitar looper for iPhone, Android and the web. The first version us
 7. Tap a track number to select it. The speaker icon mutes that track and the three dots open volume, replace and clear. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
 8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. **Export before leaving.** The session lives in memory and is lost on reload or app termination.
 
+### Trim a take
+
+Tap the scissors beside a recorded track. [See the waveform editor](docs/trim-preview.png). Its original waveform appears over a numbered beat grid. Drag the upper start handle or lower end handle, or use the arrows. **Snap to beat** moves in whole beats. Switch to **Fine** for 10 ms nudges. Preview the mix on repeat, then **Apply trim**. Closing without applying discards the edit.
+
+The shared loop range affects playback, WAV export and the next recording. This keeps every layer aligned. **Full loop** restores the original range. A layer recorded after trimming has silence outside its recorded section. **Undo** reverses the latest edit. The bar selector describes the original maximum length. Trimming between beats can leave a partial beat before the loop restarts.
+
+### Stop early
+
+The selected bar count is still the automatic cutoff. **Finish** keeps what you played. **Cancel** discards the current take. Finishing the first track early sets the loop length. Finishing another track early leaves silence through the end of the existing loop.
+
+In supported browsers, **Audio settings → Hands-free stop** lets you opt into “stop loop” during recording. This needs an installed US English [local speech recognizer](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally). No cloud fallback or language download is used. The chosen mic must hear the command, so a direct guitar-only input may not work. Speech can end up in the take. Use the scissors to remove it.
+
+The native app exposes the **Finish** button for [iPhone Voice Control](https://support.apple.com/guide/iphone/use-voice-control-iph2c21a3c88/27/ios/27) and [Android Voice Access](https://support.google.com/accessibility/android/answer/6151854/). Try “Tap Finish” if enabled. Concurrent microphone use can prevent the system from recognizing the command. The native app has no built-in keyword listener yet.
+
 ### Without headphones
 
 Turn on **Reduce speaker bleed** before adding a layer. Stay quiet during the listening pass. The optional four-beat count follows, then the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
@@ -36,7 +50,7 @@ For desktop web, run `npm run web` and open the localhost address. A phone brows
 
 - `npm run typecheck` and `npm test` check types, frame math, speaker subtraction, capture bounds, mix controls, rate conversion and WAV encoding.
 - `npm run bundle` generates iOS and Android JavaScript bundles and the static web build. Phone binaries and signing are separate.
-- Serve the exported site with `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`. In another terminal run `npm run test:browser` with Chrome installed. The test uses simulated microphone audio and muted output.
+- Serve the exported site with `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`. In another terminal run `npm run test:browser` with Chrome installed. The tests use synthetic microphone audio, a simulated local speech recognizer for the voice command, and muted output.
 - Physical acceptance checks remain open. Record attacks against a downbeat with the mic, USB and any available Bluetooth mic. Listen for drift and latency. Compare the raw and reduced tracks with a stationary phone speaker. Try disconnecting the device and confirm recovery before relying on it live.
 
 ## Name

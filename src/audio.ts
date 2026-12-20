@@ -1,10 +1,64 @@
 export const RATE = 48000
-export type Take = { raw: Float32Array; clean?: Float32Array }
+type AudioPair = { raw: Float32Array; clean?: Float32Array }
+export type Take = AudioPair & { source?: AudioPair; from?: number }
+export type Region = { from: number; to: number }
 export type Track = { take?: Take; muted: boolean; gain: number }
 export type Device = { uid: string; name: string }
 export type Playback = { stop(): void; time(): number }
-export type Input = { name: string; close(): void; time(): number; finish(): Promise<Float32Array> }
+export type Input = {
+  listenForStop?(finish: () => void, failed: () => void): (() => void) | undefined
+  name: string
+  close(): void
+  time(): number
+  finish(): Promise<Float32Array>
+}
 export const empty = (): Track => ({ muted: false, gain: 1 })
+
+export function loopRegion(tracks: Track[], fullLength: number) {
+  const take = tracks.find((t) => t.take)?.take
+  const from = take?.from ?? 0
+  return { from, to: from + (take?.raw.length ?? fullLength) }
+}
+
+function fade(buffer: Float32Array) {
+  const ramp = Math.min(128, Math.floor(buffer.length / 2))
+  for (let i = 0; i < ramp; i++) {
+    buffer[i] *= i / ramp
+    buffer[buffer.length - 1 - i] *= i / ramp
+  }
+  return buffer
+}
+
+// Retain each original take. Never crop an already cropped copy.
+export function trimLoop(tracks: Track[], { from, to }: Region): Track[] {
+  return tracks.map((track) => {
+    if (!track.take) return track
+    const source = track.take.source ?? track.take
+    if (from < 0 || to > source.raw.length || to <= from) throw new Error('Invalid trim range.')
+    const take =
+      from === 0 && to === source.raw.length
+        ? source
+        : {
+            raw: fade(source.raw.slice(from, to)),
+            clean: source.clean && fade(source.clean.slice(from, to)),
+            source,
+            from,
+          }
+    return { ...track, take }
+  })
+}
+
+// A new layer recorded over a selection is silent outside that selection.
+export function placeTake(take: Take, region: Region, fullLength: number): Take {
+  if (region.from === 0 && take.raw.length === fullLength) return take
+  const pad = (pcm: Float32Array) => {
+    const out = new Float32Array(fullLength)
+    out.set(pcm, region.from)
+    return out
+  }
+  const source = { raw: pad(take.raw), clean: take.clean && pad(take.clean) }
+  return trimLoop([{ ...empty(), take: source }], region)[0].take!
+}
 
 // All tracks in a session occupy the exact same frame range.
 export function frames(bpm: number, bars: number) {
@@ -24,6 +78,11 @@ export function mix(tracks: Track[], reduce: boolean) {
   return output
 }
 
+export function beatSpan(length: number, bpm: number, bars: number) {
+  const beats = (length * bars * 4) / frames(bpm, bars)
+  return Math.abs(beats - Math.round(beats)) < 0.0001 ? Math.round(beats) : beats
+}
+
 export type Metronome = 'Off' | 'Visual' | 'Audio'
 
 // Only the monitor mix gets clicks. Compute every beat from the full cycle
@@ -31,10 +90,11 @@ export type Metronome = 'Off' | 'Visual' | 'Audio'
 export function monitor(backing: Float32Array, bpm: number, bars: number, mode: Metronome) {
   const output = backing.length ? backing.slice() : new Float32Array(frames(bpm, bars))
   if (mode !== 'Audio') return output
-  for (let beat = 0; beat < bars * 4; beat++) {
-    const offset = Math.round((beat * output.length) / (bars * 4))
+  const beats = beatSpan(output.length, bpm, bars)
+  for (let beat = 0; beat < beats; beat++) {
+    const offset = Math.round((beat * output.length) / beats)
     const pitch = beat % 4 === 0 ? 1320 : 880
-    for (let i = 0; i < 2400; i++) {
+    for (let i = 0; i < 2400 && offset + i < output.length; i++) {
       const click = 0.26 * Math.sin((2 * Math.PI * pitch * i) / RATE) * Math.exp(-i / 420)
       output[offset + i] = Math.max(-1, Math.min(1, output[offset + i] + click))
     }
@@ -51,7 +111,7 @@ export function guide(
   countIn = true,
 ) {
   const count = countIn ? frames(bpm, 1) : 0
-  const length = frames(bpm, bars)
+  const length = backing.length || frames(bpm, bars)
   const learn = reduce && backing.some((x) => x !== 0)
   const countStart = learn ? length : 0
   const start = countStart + count
@@ -61,7 +121,7 @@ export function guide(
   if (learn) samples.set(backingPass)
   if (count && mode !== 'Visual') samples.set(monitor(new Float32Array(), bpm, 1, 'Audio'), countStart)
   samples.set(backingPass, start)
-  return { samples, start, countStart, count, length, learn }
+  return { samples, start, countStart, count, length, learn, beats: beatSpan(length, bpm, bars) }
 }
 
 export function guideClock(plan: ReturnType<typeof guide>, frame: number, bars: number) {
@@ -69,11 +129,11 @@ export function guideClock(plan: ReturnType<typeof guide>, frame: number, bars: 
   const counting = !learning && frame < plan.start
   const origin = learning ? 0 : counting ? plan.countStart : plan.start
   const fraction = Math.min(1, (frame - origin) / (counting ? plan.count : plan.length))
-  const beats = counting ? 4 : bars * 4
+  const beats = counting ? 4 : plan.beats
   return {
     phase: learning ? 'Listening' : counting ? 'Count in' : 'Recording',
     fraction,
-    beat: Math.min(beats, 1 + Math.floor(fraction * beats)),
+    beat: Math.min(Math.ceil(beats), 1 + Math.floor(fraction * beats)),
   }
 }
 
@@ -124,14 +184,7 @@ export function cut(data: Float32Array, plan: ReturnType<typeof guide>, lead: nu
   const raw = slice(start)
   if (!raw.some((x) => Math.abs(x) > 0.00001)) throw new Error('No signal. Check your input and try again.')
   const clean = plan.learn ? subtract(raw, slice(origin)) : undefined
-  for (const buffer of [raw, clean]) {
-    if (!buffer) continue
-    for (let i = 0; i < 128; i++) {
-      buffer[i] *= i / 128
-      buffer[buffer.length - 1 - i] *= i / 128
-    }
-  }
-  return { raw, clean }
+  return { raw: fade(raw), clean: clean && fade(clean) }
 }
 
 export function resample(input: Float32Array, rate: number) {

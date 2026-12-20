@@ -11,6 +11,10 @@ import { File, Paths } from 'expo-file-system'
 import { isAvailableAsync, shareAsync } from 'expo-sharing'
 import { RATE, readWav, wav, type Device, type Input, type Playback } from './audio'
 
+export async function voiceAvailable() {
+  return false
+}
+
 async function configure() {
   await setAudioModeAsync({
     allowsRecording: true,

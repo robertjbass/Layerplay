@@ -1,3 +1,5 @@
+import { listenForStop } from './voice.web'
+export { voiceAvailable } from './voice.web'
 import { RATE, resample, wav, type Playback, type Input, type Device } from './audio'
 
 let ctx: AudioContext | undefined
@@ -92,6 +94,7 @@ export async function capture(uid: string): Promise<Input> {
     }
     source.connect(recorder).connect(audio.destination)
     return {
+      listenForStop: (finish, failed) => listenForStop(mic.getAudioTracks()[0], finish, failed),
       name: mic.getAudioTracks()[0].label || 'Microphone',
       time: () => (first === -1 ? 0 : audio.currentTime - first / audio.sampleRate),
       close() {

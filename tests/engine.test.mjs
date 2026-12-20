@@ -119,3 +119,83 @@ test('no count-in preserves the first beat when mic capture starts slightly late
   assert.equal(take.raw[580], 0.75)
   assert.equal(take.raw.length, plan.length)
 })
+
+test('loop trim keeps originals, aligns new layers and makes the guide and export match', async () => {
+  const { trimLoop, placeTake, loopRegion } = await import('../src/audio.ts')
+  const full = frames(120, 2),
+    region = { from: 24000, to: 96000 }
+  const raw = Float32Array.from({ length: full }, (_, i) => Math.sin(i / 200) * 0.2)
+  const clean = Float32Array.from(raw, (x) => x / 2)
+  const original = [{ ...empty(), take: { raw, clean } }]
+  const trimmed = trimLoop(original, region)
+  assert.equal(trimmed[0].take.raw.length, 72000)
+  assert.equal(trimmed[0].take.clean[200], clean[24200])
+  assert.equal(trimmed[0].take.raw[0], 0)
+  assert.equal(trimmed[0].take.raw.at(-1), 0)
+  const part = new Float32Array(72000)
+  part[9000] = 0.5
+  trimmed.push({ ...empty(), take: placeTake({ raw: part }, region, full) })
+  assert.deepEqual(loopRegion(trimmed, full), region)
+  const plan = guide(120, 2, mix(trimmed, true), true, 'Audio')
+  assert.equal(plan.length, 72000)
+  assert.equal(plan.beats, 3)
+  assert.equal(plan.start, 72000 + 96000)
+  assert.equal(readWav(wav(mix(trimmed, true)).buffer).length, 72000)
+  const restored = trimLoop(trimmed, { from: 0, to: full })
+  assert.equal(restored[0].take.raw, raw)
+  assert.equal(restored[1].take.raw[33000], 0.5)
+  assert.equal(restored[1].take.raw[9000], 0)
+  assert.throws(() => trimLoop(trimmed, { from: 5, to: 4 }), /Invalid/)
+})
+test('finishing early makes the first loop shorter and pads subsequent overdubs', async () => {
+  const { placeTake } = await import('../src/audio.ts')
+  const raw = Float32Array.from({ length: 24000 }, () => 0.1)
+  const first = placeTake({ raw }, { from: 0, to: 24000 }, 96000)
+  assert.equal(first.raw.length, 24000)
+  const other = placeTake({ raw }, { from: 0, to: 96000 }, 96000)
+  assert.equal(other.raw.length, 96000)
+  assert.equal(other.raw[24100], 0)
+})
+
+test('voice stop refuses remote recognition and only finishes on its keyword', async () => {
+  const { voiceAvailable, listenForStop } = await import('../src/voice.web.ts')
+  let instance,
+    finished = 0,
+    failed = 0
+  class Stub {
+    static async available(opts) {
+      assert.equal(opts.processLocally, true)
+      return 'available'
+    }
+    start(track) {
+      this.track = track
+      instance = this
+    }
+    abort() {
+      this.aborted = true
+    }
+  }
+  globalThis.SpeechRecognition = Stub
+  try {
+    assert.equal(await voiceAvailable(), false)
+    Stub.prototype.processLocally = false
+    assert.equal(await voiceAvailable(), true)
+    const mic = {}
+    const close = listenForStop(
+      mic,
+      () => finished++,
+      () => failed++,
+    )
+    assert.equal(instance.track, mic)
+    assert.equal(instance.processLocally, true)
+    instance.onresult({ resultIndex: 0, results: [[{ transcript: 'Stop looping' }]] })
+    assert.equal(finished, 0)
+    instance.onresult({ resultIndex: 0, results: [[{ transcript: 'Stop loop.' }]] })
+    assert.equal(finished, 1)
+    assert.ok(instance.aborted)
+    assert.equal(failed, 0)
+    close()
+  } finally {
+    delete globalThis.SpeechRecognition
+  }
+})

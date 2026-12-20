@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { AppState, Platform } from 'react-native'
 import {
   cut,
+  beatSpan,
+  trimLoop,
+  placeTake,
+  loopRegion,
+  type Region,
   empty,
   frames,
   guide,
@@ -15,7 +20,7 @@ import {
   type Playback,
   type Track,
 } from './audio'
-import { capture, inputs, play, save } from './device'
+import { capture, inputs, play, save, voiceAvailable } from './device'
 
 export const system = { name: 'System default', uid: '' }
 const initial = { phase: 'Ready', fraction: 0, beat: 0 }
@@ -38,16 +43,26 @@ export function useLooper() {
   const [clock, show] = useState(initial)
   const [searching, search] = useState(false)
   const [sharing, share] = useState(false)
+  const [voice, setVoice] = useState(false)
+  const [checkingVoice, checkVoice] = useState(false)
+  const [voiceActive, setVoiceActive] = useState(false)
+  const endRequested = useRef(false)
+  const recognizer = useRef<(() => void) | undefined>(undefined)
   const generation = useRef(0)
   const output = useRef<Playback | null>(null)
   const input = useRef<Input | null>(null)
   const filled = tracks.some((t) => t.take)
   const playing = clock.phase === 'Playing'
   const busy = !playing && clock.phase !== 'Ready'
-  const cycle = frames(bpm, bars) / RATE
+  const fullLength = frames(bpm, bars)
+  const region = loopRegion(tracks, fullLength)
+  const cycle = (region.to - region.from) / RATE
+  const beats = beatSpan(region.to - region.from, bpm, bars)
 
   function release() {
     generation.current++
+    recognizer.current?.()
+    recognizer.current = undefined
     input.current?.close()
     input.current = null
     output.current?.stop()
@@ -55,6 +70,7 @@ export function useLooper() {
   }
   function stop() {
     release()
+    setVoiceActive(false)
     show(initial)
   }
   useEffect(() => {
@@ -73,7 +89,10 @@ export function useLooper() {
   }
 
   async function listen(next = tracks, reduction = reduce, preserve = false, metronome = mode) {
-    const position = preserve && output.current ? output.current.time() % cycle : 0
+    const range = loopRegion(next, fullLength)
+    const seconds = (range.to - range.from) / RATE
+    const beatCount = beatSpan(range.to - range.from, bpm, bars)
+    const position = preserve && output.current ? output.current.time() % seconds : 0
     stop()
     const id = generation.current
     if (!next.some((t) => t.take) && metronome === 'Off') return
@@ -84,8 +103,8 @@ export function useLooper() {
       output.current = player
       const tick = () => {
         if (generation.current !== id) return
-        const fraction = (player.time() / cycle) % 1
-        show({ phase: 'Playing', fraction, beat: Math.floor(fraction * 4 * bars) + 1 })
+        const fraction = (player.time() / seconds) % 1
+        show({ phase: 'Playing', fraction, beat: Math.floor(fraction * beatCount) + 1 })
         requestAnimationFrame(tick)
       }
       tick()
@@ -98,6 +117,7 @@ export function useLooper() {
     stop()
     note('')
     select(index)
+    endRequested.current = false
     const id = generation.current
     const active = () => generation.current === id
     show({ ...initial, phase: 'Connecting' })
@@ -114,16 +134,36 @@ export function useLooper() {
       // Leave enough time for the last capture block and any route correction.
       const tail = (Platform.OS === 'android' ? 0.15 : 0.06) + Math.max(0, offset / 1000)
       const leads: number[] = []
+      let duration = plan.length
+      let attemptedVoice = false
       while (active()) {
         if (performance.now() > timeout) throw new Error('Playback stalled. Check your audio connection.')
         const t = player.time()
         const frame = Math.round(t * RATE)
         if (t > 0.25 && frame < Math.max(plan.start, RATE) && mic.time() > 0) leads.push(mic.time() - t)
         show(guideClock(plan, frame, bars))
-        if (frame > plan.start + plan.length + RATE * tail) break
+        if (frame >= plan.start && voice && !attemptedVoice && mic.listenForStop) {
+          attemptedVoice = true
+          const failed = () => {
+            if (!active()) return
+            setVoiceActive(false)
+            note('Voice stop unavailable. Use Finish or wait for the loop to end.')
+          }
+          recognizer.current = mic.listenForStop(() => {
+            if (active()) endRequested.current = true
+          }, failed)
+          setVoiceActive(!!recognizer.current)
+        }
+        if (endRequested.current) {
+          duration = Math.min(duration, Math.max(Math.round(RATE * 0.25), frame - plan.start))
+        }
+        if (frame > plan.start + duration + RATE * tail) break
         await new Promise<void>((resolve) => setTimeout(resolve, 24))
       }
       if (!active()) return
+      recognizer.current?.()
+      recognizer.current = undefined
+      setVoiceActive(false)
       show({ ...initial, phase: 'Mixing' })
       const pcm = await mic.finish()
       if (!active()) return
@@ -131,10 +171,13 @@ export function useLooper() {
       // during pre-roll or the first second of recording. The user can compensate extra hardware delay.
       leads.sort((a, b) => a - b)
       const lead = leads[Math.floor(leads.length / 2)] ?? 0
-      const take = cut(pcm, plan, lead + offset / 1000)
+      const take = cut(pcm, { ...plan, length: duration }, lead + offset / 1000)
       if (plan.learn && !take.clean) note('No matching bleed detected. Kept the original take.')
       const next = tracks.slice()
-      next[index] = { ...empty(), take }
+      // Early finish sets the first loop length. Later layers leave the
+      // remaining beats silent, preserving the existing accompaniment.
+      const window = filled ? region : { from: 0, to: duration }
+      next[index] = { ...empty(), take: placeTake(take, window, fullLength) }
       previous(tracks)
       setTracks(next)
       const free = next.findIndex((t) => !t.take)
@@ -145,6 +188,27 @@ export function useLooper() {
     }
   }
 
+  async function toggleVoice() {
+    note('')
+    if (voice) {
+      setVoice(false)
+      return
+    }
+    checkVoice(true)
+    const available = await voiceAvailable()
+    checkVoice(false)
+    if (!available) note('Voice stop needs a browser with installed on-device US English recognition.')
+    setVoice(available)
+  }
+  function previewTrim(range: Region) {
+    void listen(trimLoop(tracks, range), reduce, false, 'Off')
+  }
+  function applyTrim(range: Region) {
+    const next = trimLoop(tracks, range)
+    previous(tracks)
+    setTracks(next)
+    void listen(next)
+  }
   function changeMode(next: Metronome) {
     if (busy || mode === next) return
     setMode(next)
@@ -252,7 +316,19 @@ export function useLooper() {
     filled,
     playing,
     busy,
+    voice,
+    checkingVoice,
+    voiceActive,
+    toggleVoice,
+    finish: () => {
+      endRequested.current = true
+    },
     cycle,
+    beats,
+    region,
+    fullLength,
+    previewTrim,
+    applyTrim,
     searching,
     sharing,
     stop,
