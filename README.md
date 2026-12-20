@@ -14,6 +14,8 @@ Starting with Beta 3, stop playback and open **Audio settings → Check for upda
 
 Layerplay opens in **Freeform**. [See the performance screen](docs/performance-preview.png). Tap **Record**, wait for four clicks, play a phrase, then tap **Finish**. Your phrase repeats. Tap **Layer** to play another part and **Finish** to keep it. Use the speaker button beside each track to mute it. The main button stays in place when the track list scrolls.
 
+Tap the sliders in the upper right, then choose a **Performance layout** in **Audio settings**. [Studio](docs/performance-preview.png) opens by default with the large dial first. [Mixer](docs/mixer-preview.png) puts the waveforms and beat ruler first, with a smaller dial. You can switch while playing or paused. The choice stays on this device across projects. Both layouts use the same tracks, controls and timing.
+
 The active track displays a [rolling waveform](docs/layering-preview.png) from the microphone during recording. Layerplay requests that the display stay awake through count-in, recording, layering, trim preview and playback. Pause or stop to release the request. Keep the app in the foreground. Locking the phone manually or switching apps can still interrupt a take.
 
 **Pause** holds the playhead while you change levels or mutes. **Resume** continues at that position. **Stop** resets playback to the start.
