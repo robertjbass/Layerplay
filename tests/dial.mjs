@@ -15,6 +15,11 @@ const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 try {
   await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.signal = this.buffer.getChannelData(0).some((v) => v !== 0)
+      return start.apply(this, args)
+    }
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     window.opens = 0
     navigator.mediaDevices.getUserMedia = (opts) => {
@@ -59,9 +64,52 @@ try {
   await btn('Stop loop').waitFor()
   await tap('Stop loop')
   assert.equal(await count.count(), 0)
+  await tap('Clear all tracks')
+  await tap('Confirm')
+  await tap('Loop setup')
+  await tap('Preset')
+  await tap('4 bars')
+  await tap('Metronome Visual')
+  await tap('Close')
+  await tap('Play loop')
+  const pulse = page.getByTestId('beat-pulse')
+  await pulse.waitFor()
+  assert.equal(await page.evaluate(() => window.signal), false)
+  // The outer hand is still on its first turn when the inner count repeats.
+  for (const n of [1, 2, 3, 4, 1, 2]) {
+    await page.waitForFunction((n) => {
+      const label = document.querySelector('[data-testid=dial-count]')
+      return label && label.innerText === String(n)
+    }, n)
+    if (n === 1) await shot('four-bars')
+    await pulse.waitFor({ state: 'hidden' })
+  }
+  await tap('Stop loop')
+  await tap('Loop setup')
+  await tap('2 bars')
+  await tap('Metronome Audio')
+  await btn('Enable playback click').waitFor()
+  await tap('Disable count-in')
+  await tap('Close')
+  await tap('Record track 1')
+  await btn('Finish').waitFor()
+  await pulse.waitFor()
+  assert.equal(await page.evaluate(() => window.signal), true)
+  await btn('Stop loop').waitFor({ timeout: 9000 })
+  await pulse.waitFor()
+  await tap('Mute track 1')
+  await page.waitForFunction(() => window.signal === false)
+  await tap('Loop setup')
+  await tap('Enable playback click')
+  await page.waitForFunction(() => window.signal === true)
+  await tap('Disable playback click')
+  await page.waitForFunction(() => window.signal === false)
+  await tap('Close')
+  await tap('Stop loop')
+  assert.equal(await pulse.count(), 0)
   assert.deepEqual(errors, [])
   console.log(
-    'Passed four-click preview, tempo change, automatic stop, no mic, silent-mode dial positions and fade',
+    'Passed tempo preview, four-bar pulse, two-bar recording, muted playback and optional live click',
     points,
   )
 } catch (e) {

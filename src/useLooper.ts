@@ -48,6 +48,7 @@ export function useLooper() {
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
   const [mode, setMode] = useState<Metronome>('Off')
+  const [playbackClick, setPlaybackClick] = useState(false)
   const [freeCount, setFreeCount] = useState(true)
   const [presetCount, setPresetCount] = useState(true)
   const countIn = freeform ? freeCount : presetCount
@@ -103,13 +104,14 @@ export function useLooper() {
       bpm,
       bars,
       mode,
+      playbackClick,
       freeform,
       immediate,
       freeCount,
       presetCount,
       reduce,
     }),
-    [tracks, selected, bpm, bars, mode, freeform, immediate, freeCount, presetCount, reduce],
+    [tracks, selected, bpm, bars, mode, playbackClick, freeform, immediate, freeCount, presetCount, reduce],
   )
   const library = useLibrary(session, (state) => {
     stop()
@@ -121,6 +123,7 @@ export function useLooper() {
     tempo(state?.bpm ?? 96)
     length(state?.bars ?? 2)
     setMode(state?.mode ?? 'Off')
+    setPlaybackClick(state?.playbackClick ?? false)
     setFreeform(state?.freeform ?? true)
     setImmediate(state?.immediate ?? false)
     setFreeCount(state?.freeCount ?? true)
@@ -211,20 +214,22 @@ export function useLooper() {
     preserve = false,
     metronome = mode,
     startAt = 0,
+    clickOnLoop = playbackClick,
   ) {
     const range = loopRegion(next, fullLength)
-    const rehearsalBars = freeform && !next.some((t) => t.take) ? 1 : bars
+    const rehearsal = !next.some((t) => t.take)
+    const rehearsalBars = freeform && rehearsal ? 1 : bars
     const seconds = (range.to - range.from) / RATE
     const beatCount = beatSpan(range.to - range.from, bpm, bars)
     const position = preserve && output.current ? output.current.time() % seconds : startAt
     stop()
     const id = generation.current
-    if (!next.some((t) => t.take) && metronome === 'Off') return
+    if (rehearsal && metronome === 'Off') return
     show({ ...initial, phase: 'Playing' })
     try {
       const player = await play(
         routing,
-        monitor(mix(next, reduction), bpm, rehearsalBars, metronome),
+        monitor(mix(next, reduction), bpm, rehearsalBars, rehearsal || clickOnLoop ? metronome : 'Off'),
         true,
         position,
       )
@@ -380,8 +385,14 @@ export function useLooper() {
       const armedTracks = base.slice()
       if (target === armedTracks.length) armedTracks.push(empty())
       showDraft({ tracks: armedTracks, target })
-      if (!output.current) {
-        const player = await play(routing, monitor(mix(base, false), bpm, bars, mode), true)
+      // Punching into clean playback needs the recording guide at the same
+      // loop phase. In Visual/Off or with a running click, reuse the player.
+      if (!output.current || (mode === 'Audio' && !playbackClick)) {
+        const samples = monitor(mix(base, false), bpm, bars, mode)
+        const position = (output.current?.time() ?? 0) % duration
+        output.current?.stop()
+        output.current = null
+        const player = await play(routing, samples, true, position)
         if (!active()) return player.stop()
         output.current = player
       }
@@ -531,7 +542,13 @@ export function useLooper() {
   function changeMode(next: Metronome) {
     if (busy || mode === next) return
     setMode(next)
-    if (playing) void listen(tracks, reduce, true, next)
+    if (playing && (!filled || (playbackClick && (next === 'Audio' || mode === 'Audio'))))
+      void listen(tracks, reduce, true, next)
+  }
+  function togglePlaybackClick() {
+    if (busy) return
+    setPlaybackClick(!playbackClick)
+    if (playing && filled) void listen(tracks, reduce, true, mode, 0, !playbackClick)
   }
   function addTrack() {
     if (busy) return
@@ -716,6 +733,8 @@ export function useLooper() {
     tracks: draft?.tracks ?? tracks,
     mode,
     changeMode,
+    playbackClick,
+    togglePlaybackClick,
     countIn,
     setCountIn,
     addTrack,

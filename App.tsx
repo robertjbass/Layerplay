@@ -110,15 +110,15 @@ const Dial = memo(function Dial({ beats }: { beats: number }) {
   )
 })
 
-// The dial and the label use one audio position. No visual timer can drift
-// away from the click or keep pulsing after the player has stopped.
+// The outer hand tracks the phrase. The inner pulse repeats every four beats
+// on the same audio clock, even when a turn spans multiple bars.
 function DialCount({
-  fraction,
+  position,
   bpm,
   size,
   color,
 }: {
-  fraction: number
+  position: number
   bpm: number
   size: number
   color: string
@@ -135,15 +135,12 @@ function DialCount({
       listener?.remove()
     }
   }, [])
-  const position = fraction * 4
-  const index = Math.floor(position)
-  const elapsed = ((position - index) * 60000) / bpm
+  const index = Math.floor(position) % 4
+  const elapsed = ((position % 1) * 60000) / bpm
   const duration = Math.min(335, (0.82 * 60000) / bpm)
-  if (index > 3 || (!reduced && elapsed >= duration)) return null
-  const opacity = reduced
-    ? 0.82
-    : Math.min(1, 0.45 + elapsed / 65, (duration - elapsed) / (duration * 0.57))
-  const scale = reduced ? 1 : 0.92 + 0.08 * Math.min(1, elapsed / 60)
+  if (!reduced && elapsed >= duration) return null
+  const downbeat = index === 0
+  const opacity = reduced ? 1 : Math.min(1, (duration - elapsed) / (duration * 0.57))
   const diameter = size * 0.112
   const radius = size * 0.361
   const origin = (size - diameter) / 2
@@ -152,35 +149,55 @@ function DialCount({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      testID="dial-count"
-      style={[
-        s.center,
-        {
-          position: 'absolute',
-          left: origin + [0, 1, 0, -1][index] * radius,
-          top: origin + [-1, 0, 1, 0][index] * radius,
-          width: diameter,
-          height: diameter,
-          borderRadius: diameter / 2,
-          backgroundColor: '#151619',
-          opacity,
-          transform: [{ scale }],
-        },
-      ]}
+      style={StyleSheet.absoluteFill}
     >
-      <Text
-        allowFontScaling={false}
-        style={{
-          fontFamily: bold,
-          color,
-          fontSize: size * 0.084,
-          lineHeight: diameter,
-          textAlign: 'center',
-          includeFontPadding: false,
-        }}
+      {!reduced && (
+        <View
+          testID="beat-pulse"
+          style={{
+            position: 'absolute',
+            top: size * 0.18,
+            left: size * 0.18,
+            width: size * 0.64,
+            height: size * 0.64,
+            borderRadius: size,
+            borderColor: color,
+            borderWidth: size * (downbeat ? 0.016 : 0.01),
+            opacity: (downbeat ? 1 : 0.75) * (1 - elapsed / duration),
+            transform: [{ scale: 1 + 0.23 * (1 - (1 - elapsed / duration) ** 2) }],
+          }}
+        />
+      )}
+      <View
+        testID="dial-count"
+        style={[
+          s.center,
+          {
+            position: 'absolute',
+            left: origin + [0, 1, 0, -1][index] * radius,
+            top: origin + [-1, 0, 1, 0][index] * radius,
+            width: diameter,
+            height: diameter,
+            borderRadius: diameter / 2,
+            backgroundColor: downbeat ? color : '#151619',
+            opacity,
+          },
+        ]}
       >
-        {index + 1}
-      </Text>
+        <Text
+          allowFontScaling={false}
+          style={{
+            fontFamily: bold,
+            color: downbeat ? ink : color,
+            fontSize: size * 0.084,
+            lineHeight: diameter,
+            textAlign: 'center',
+            includeFontPadding: false,
+          }}
+        >
+          {index + 1}
+        </Text>
+      </View>
     </View>
   )
 }
@@ -237,9 +254,12 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
             origin="150,150"
           />
         </Svg>
-        {dialBeats === 4 && beat > 0 && (recording || phase === 'Count in' || l.playing) && (
-          <DialCount fraction={fraction} bpm={l.bpm} size={size} color={color} />
-        )}
+        {beat > 0 &&
+          fraction < 1 &&
+          (recording || phase === 'Count in' || l.playing) &&
+          (dialBeats === 4 || l.mode !== 'Off') && (
+            <DialCount position={fraction * dialBeats} bpm={l.bpm} size={size} color={color} />
+          )}
         <Btn
           action={recording ? l.finish : record}
           label={
@@ -630,6 +650,22 @@ function LoopSetup({ l }: { l: Looper }) {
           ))}
         </View>
       </View>
+      {l.mode === 'Audio' && (
+        <Btn
+          label={l.playbackClick ? 'Disable playback click' : 'Enable playback click'}
+          disabled={l.busy}
+          action={l.togglePlaybackClick}
+          style={[s.between, { minHeight: 44 }]}
+        >
+          <View style={[s.row, { gap: 8 }]}>
+            {l.playbackClick ? <Volume2 color={accent} size={19} /> : <VolumeX color={dim} size={19} />}
+            <Text style={s.body}>Click during playback</Text>
+          </View>
+          <Text style={[s.caption, { color: l.playbackClick ? accent : dim }]}>
+            {l.playbackClick ? 'On' : 'Off'}
+          </Text>
+        </Btn>
+      )}
       <View style={s.between}>
         <Btn
           label={l.countIn ? 'Disable count-in' : 'Enable count-in'}
@@ -958,7 +994,9 @@ function Studio() {
               : 'Play now'
             : status === 'Playing'
               ? l.filled
-                ? 'Looping'
+                ? l.mode === 'Audio' && l.playbackClick
+                  ? 'Looping + live click'
+                  : 'Looping'
                 : 'Metronome'
               : status === 'Ready'
                 ? 'Ready'

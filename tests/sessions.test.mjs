@@ -30,6 +30,7 @@ function state() {
     bpm: 103,
     bars: 4,
     mode: 'Visual',
+    playbackClick: true,
     freeform: false,
     immediate: true,
     freeCount: false,
