@@ -1,6 +1,9 @@
-export const releases = 'https://github.com/robertjbass/Layerplay/releases'
-export const releaseApi = 'https://api.github.com/repos/robertjbass/Layerplay/releases?per_page=100'
-export const betaVersion = '0.1.0-beta.2'
+// This public distribution repository contains no application source. Only
+// accept the expected asset name at the canonical URL, never a URL from JSON.
+const distribution = 'robertjbass/Layerplay-Releases'
+export const releases = 'https://github.com/' + distribution + '/releases'
+export const releaseApi = 'https://api.github.com/repos/' + distribution + '/releases?per_page=100'
+export const betaVersion = '0.1.0-beta.3'
 
 function versionParts(version: string) {
   const match = /^(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/.exec(version)

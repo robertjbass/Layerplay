@@ -38,7 +38,7 @@ export function BetaUpdater({ disabled }: { disabled: boolean }) {
         return
       }
       if (!update) {
-        tell('Checking GitHub…')
+        tell('Checking for a newer beta…')
         const controller = new AbortController()
         const timeout = setTimeout(() => controller.abort(), 15000)
         try {
@@ -48,14 +48,12 @@ export function BetaUpdater({ disabled }: { disabled: boolean }) {
           })
           if (!response.ok) {
             setManual(true)
-            tell(
-              response.status === 404
-                ? 'For private betas, sign in to GitHub in your browser and open the latest release.'
-                : 'Could not check automatically. Open GitHub to check releases.',
-            )
+            tell('Could not check for updates. Try the public releases page.')
             return
           }
-          const next = latestBeta(await response.json(), current)
+          const items = await response.json()
+          if (!Array.isArray(items)) throw new Error('Invalid release list')
+          const next = latestBeta(items, current)
           setUpdate(next)
           tell(next ? 'Available · ' + next.version : 'You have the latest published beta.')
         } finally {
@@ -84,7 +82,7 @@ export function BetaUpdater({ disabled }: { disabled: boolean }) {
         downloading = false
       }
     } catch {
-      tell('Could not check or verify this update. Try the signed APK on GitHub.')
+      tell('Update unavailable. Check your connection or the public releases page.')
       setManual(true)
       setUpdate(undefined)
     } finally {
