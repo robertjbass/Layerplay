@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Layerplay",
+    "slug": "layerplay",
+    "orientation": "portrait",
+    "version": "0.1.0",
+    "ios": { "bundleIdentifier": "app.layerplay.looper" },
+    "android": { "package": "app.layerplay.looper" },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Let Layerplay record the parts you play into your loop.",
+          "enableBackgroundPlayback": false
+        }
+      ]
+    ]
+  }
+}

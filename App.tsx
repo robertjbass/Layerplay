@@ -1,0 +1,737 @@
+import React, { memo, useMemo, useState } from 'react'
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type ViewStyle,
+  type StyleProp,
+} from 'react-native'
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { useFonts } from 'expo-font'
+import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold'
+import { SpaceGrotesk_500Medium } from '@expo-google-fonts/space-grotesk/500Medium'
+import Svg, { Circle, G, Line, Path } from 'react-native-svg'
+import {
+  AudioLines,
+  Check,
+  ChevronRight,
+  Download,
+  Ellipsis,
+  Mic,
+  Minus,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react-native'
+import { system, useLooper } from './src/useLooper'
+import { type Track } from './src/audio'
+
+const accent = '#ff7147',
+  ink = '#111214',
+  white = '#f7f5f0',
+  dim = '#a4a5aa',
+  line = '#323338'
+const colors = [accent, '#6ed7b2', '#b49afa', '#edc062']
+const bold = 'SpaceGrotesk_700Bold',
+  med = 'SpaceGrotesk_500Medium'
+type Looper = ReturnType<typeof useLooper>
+type ButtonProps = {
+  label: string
+  disabled?: boolean
+  action(): void
+  style?: StyleProp<ViewStyle>
+  children: React.ReactNode
+}
+function Btn({ label, disabled, action, style, children }: ButtonProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={action}
+      style={({ pressed }) => [s.center, style, { opacity: disabled ? 0.4 : pressed ? 0.65 : 1 }]}
+    >
+      {children}
+    </Pressable>
+  )
+}
+
+const Dial = memo(function Dial({ beats }: { beats: number }) {
+  return (
+    <Svg viewBox="0 0 300 300" width="100%" height="100%">
+      <Circle cx="150" cy="150" r="126" fill="#151619" stroke="#393b40" strokeWidth={1.4} />
+      {Array.from({ length: 16 }, (_, i) => (
+        <Circle
+          key={i}
+          cx="150"
+          cy="150"
+          r={122 - i * 2.7}
+          fill="none"
+          stroke={i % 2 ? '#242529' : '#2b2c30'}
+          strokeWidth={1}
+        />
+      ))}
+      <Circle cx="150" cy="150" r="78" fill="#222327" stroke="#0e0f10" strokeWidth={4} />
+      {Array.from({ length: 96 }, (_, i) => {
+        const strong = i % (96 / beats) === 0
+        return (
+          <Line
+            key={i}
+            x1={150}
+            x2={150}
+            y1={strong ? 2 : 7}
+            y2={16}
+            stroke={strong ? '#cacac7' : '#505157'}
+            strokeWidth={strong ? 2.7 : 1.5}
+            rotation={i * 3.75}
+            origin="150,150"
+          />
+        )
+      })}
+    </Svg>
+  )
+})
+
+function Turntable({ l, size, record }: { l: Looper; size: number; record(): void }) {
+  const { phase, fraction, beat } = l.clock
+  const color = colors[l.selected]
+  const label = l.busy ? 'Cancel' : l.tracks[l.selected].take ? 'Retake' : 'Record'
+  return (
+    <View
+      style={[
+        s.row,
+        { justifyContent: 'space-between', alignSelf: 'center', maxWidth: 510, width: '100%' },
+      ]}
+    >
+      <Btn style={s.side} label="Undo last change" disabled={!l.history || l.busy} action={l.undo}>
+        <Undo2 color={white} size={23} />
+        <Text style={s.caption}>Undo</Text>
+      </Btn>
+      <View style={[s.center, { width: size, height: size }]}>
+        <View style={StyleSheet.absoluteFill}>
+          <Dial beats={l.bars * 4} />
+        </View>
+        <Svg viewBox="0 0 300 300" width="100%" height="100%" style={StyleSheet.absoluteFill}>
+          <G rotation={-90} origin="150,150">
+            <Circle
+              cx="150"
+              cy="150"
+              r="129"
+              stroke={color}
+              strokeWidth={4}
+              fill="none"
+              strokeDasharray={[810.53 * fraction, 811]}
+            />
+          </G>
+          <Line
+            x1="150"
+            x2="150"
+            y1="1"
+            y2="25"
+            strokeWidth={5}
+            stroke={color}
+            rotation={fraction * 360}
+            origin="150,150"
+          />
+        </Svg>
+        <Btn
+          action={record}
+          label={l.busy ? 'Cancel take' : label + ' track ' + (l.selected + 1)}
+          style={{
+            width: size * 0.475,
+            height: size * 0.475,
+            borderRadius: size,
+            backgroundColor: color,
+            gap: 6,
+          }}
+        >
+          {l.busy ? (
+            <Text style={{ fontFamily: bold, color: ink, fontSize: size * 0.12, lineHeight: size * 0.135 }}>
+              {phase === 'Count in' ? 5 - beat : beat ? ((beat - 1) % 4) + 1 : '···'}
+            </Text>
+          ) : (
+            <View
+              style={{
+                width: size * 0.118,
+                height: size * 0.118,
+                borderRadius: size,
+                backgroundColor: ink,
+              }}
+            />
+          )}
+          <Text style={{ color: ink, fontFamily: bold, fontSize: Math.max(size * 0.065, 13) }}>
+            {label}
+          </Text>
+        </Btn>
+      </View>
+      <Btn
+        label={l.playing ? 'Stop loop' : 'Play loop'}
+        style={s.side}
+        disabled={!l.filled || l.busy}
+        action={() => (l.playing ? l.stop() : l.listen())}
+      >
+        {l.playing ? (
+          <Square color={white} fill={white} size={21} />
+        ) : (
+          <Play size={23} color={white} fill={white} />
+        )}
+        <Text style={s.caption}>{l.playing ? 'Stop' : 'Play'}</Text>
+      </Btn>
+    </View>
+  )
+}
+
+const Wave = memo(function Wave({
+  track,
+  color,
+  reduce,
+}: {
+  track: Track
+  color: string
+  reduce: boolean
+}) {
+  const path = useMemo(() => {
+    const pcm = (reduce && track.take?.clean) || track.take?.raw
+    if (!pcm) return ''
+    let d = ''
+    for (let i = 0; i < 90; i++) {
+      let peak = 0
+      for (let j = Math.floor((i * pcm.length) / 90); j < ((i + 1) * pcm.length) / 90; j += 3)
+        peak = Math.max(peak, Math.abs(pcm[j]))
+      const h = Math.min(19, 1 + Math.sqrt(peak) * 24)
+      d += 'M' + (i * 3 + 1) + ' ' + (20 - h) + 'v' + 2 * h
+    }
+    return d
+  }, [track.take, reduce])
+  return (
+    <Svg width="100%" height={40} viewBox="0 0 270 40" preserveAspectRatio="none">
+      {path ? (
+        <Path d={path} stroke={color} strokeWidth={1.8} />
+      ) : (
+        <Line
+          x1="0"
+          x2="270"
+          y1="20"
+          y2="20"
+          stroke={color}
+          strokeDasharray="3 5"
+          strokeWidth={2.4}
+          opacity={0.5}
+        />
+      )}
+    </Svg>
+  )
+})
+
+function Step({
+  value,
+  action,
+  min,
+  max,
+  step,
+  unit,
+  disabled,
+}: {
+  value: number
+  action(n: number): void
+  min: number
+  max: number
+  step: number
+  unit: string
+  disabled?: boolean
+}) {
+  return (
+    <View style={[s.row, { gap: 4 }]}>
+      <Btn
+        style={s.hit}
+        disabled={disabled || value <= min}
+        label={'Decrease ' + unit}
+        action={() => action(value - step)}
+      >
+        <Minus color={white} size={17} />
+      </Btn>
+      <Text style={s.main}>
+        {value} <Text style={s.caption}>{unit}</Text>
+      </Text>
+      <Btn
+        style={s.hit}
+        disabled={disabled || value >= max}
+        label={'Increase ' + unit}
+        action={() => action(value + step)}
+      >
+        <Plus color={white} size={17} />
+      </Btn>
+    </View>
+  )
+}
+
+function Studio() {
+  const l = useLooper()
+  const { width, height } = useWindowDimensions()
+  const desktop = width >= 870
+  const small = height < 760 && !desktop
+  const [panel, open] = useState<'settings' | 'track' | 'clear' | 'retake' | null>(null)
+  const current = l.tracks[l.selected]
+  const color = colors[l.selected]
+  const status = l.clock.phase
+  const locked = l.filled || l.busy
+  const hint =
+    status === 'Listening'
+      ? 'Stay quiet for one pass'
+      : status === 'Count in'
+        ? l.reduce && l.tracks.some((t) => t.take && !t.muted)
+          ? 'Listen first, then play'
+          : 'Play after four clicks'
+        : status === 'Recording'
+          ? 'Play now'
+          : status === 'Playing'
+            ? 'Looping'
+            : status === 'Ready'
+              ? 'Ready'
+              : status
+  const size = desktop
+    ? Math.min(316, width * 0.295)
+    : Math.max(156, Math.min(small ? 180 : 228, width - 156))
+  const record = () => (l.busy ? l.stop() : current.take ? open('retake') : l.record())
+  const dismiss = () => open(null)
+  return (
+    <SafeAreaView style={s.page}>
+      <StatusBar barStyle="light-content" />
+      <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center' }}>
+        <View
+          style={{
+            width: '100%',
+            maxWidth: desktop ? 1120 : 550,
+            flexGrow: 1,
+            paddingHorizontal: desktop ? 36 : 18,
+            paddingBottom: 20,
+          }}
+        >
+          <View
+            style={[
+              s.between,
+              { height: desktop ? 94 : 62, borderBottomWidth: desktop ? 1 : 0, borderColor: line },
+            ]}
+          >
+            <View style={[s.row, { gap: 9 }]}>
+              <Svg width={33} height={32} viewBox="0 0 32 32">
+                {[13, 24, 30, 20, 10].map((h, i) => (
+                  <Line
+                    key={i}
+                    x1={3 + i * 6.4}
+                    x2={3 + i * 6.4}
+                    y1={16 - h / 2}
+                    y2={16 + h / 2}
+                    stroke={accent}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                  />
+                ))}
+              </Svg>
+              <Text
+                style={{
+                  color: white,
+                  fontSize: width < 360 ? 22 : 27,
+                  letterSpacing: -1.45,
+                  fontFamily: bold,
+                }}
+              >
+                Layerplay
+              </Text>
+            </View>
+            <View style={[s.row, { gap: 10 }]}>
+              <Btn
+                label="Export WAV"
+                action={l.download}
+                disabled={!l.tracks.some((t) => t.take && !t.muted) || l.busy || l.sharing}
+                style={[s.row, s.pill, width < 360 && { paddingHorizontal: 8 }]}
+              >
+                <Download size={16} color={white} />
+                {width >= 360 && <Text style={[s.caption, { color: white }]}>Export</Text>}
+              </Btn>
+              <Btn
+                label="Audio settings"
+                disabled={l.busy}
+                action={() => {
+                  l.note('')
+                  open('settings')
+                }}
+                style={s.hit}
+              >
+                <SlidersHorizontal size={21} color={white} />
+              </Btn>
+            </View>
+          </View>
+          <View style={{ flexGrow: 1, justifyContent: 'center', paddingVertical: desktop ? 28 : 4 }}>
+            <View style={desktop && [s.row, { gap: width > 1000 ? 58 : 24 }]}>
+              <View style={[desktop && { flex: 1 }, { gap: desktop ? 30 : small ? 8 : 15 }]}>
+                <View style={[s.between, s.settings]}>
+                  <Step
+                    value={l.bpm}
+                    min={60}
+                    max={180}
+                    step={1}
+                    unit="BPM"
+                    action={l.changeTempo}
+                    disabled={locked}
+                  />
+                  <View style={{ width: 1, height: 24, backgroundColor: line }} />
+                  <View style={[s.row, { gap: 1 }]}>
+                    {[1, 2, 4].map((n) => (
+                      <Btn
+                        key={n}
+                        label={n + (n === 1 ? ' bar' : ' bars')}
+                        action={() => l.changeLength(n)}
+                        disabled={locked && l.bars !== n}
+                        style={{
+                          width: width < 360 ? 28 : 34,
+                          height: 34,
+                          borderRadius: 9,
+                          backgroundColor: l.bars === n ? '#404146' : 'transparent',
+                        }}
+                      >
+                        <Text style={s.main}>{n}</Text>
+                      </Btn>
+                    ))}
+                    <Text style={[s.caption, { marginHorizontal: 6 }]}>bars</Text>
+                  </View>
+                </View>
+                <Turntable l={l} size={size} record={record} />
+                <View style={[s.row, { justifyContent: 'center', gap: 8 }]}>
+                  <View style={{ backgroundColor: color, width: 7, height: 7, borderRadius: 4 }} />
+                  <Text style={[s.body, { color: white }]}>{hint}</Text>
+                  <Text style={s.body}>·</Text>
+                  <Text style={s.body}>
+                    {(
+                      l.cycle * (status === 'Playing' || status === 'Recording' ? l.clock.fraction : 1)
+                    ).toFixed(1)}
+                    s
+                  </Text>
+                </View>
+              </View>
+              <View style={[desktop && { flex: 1 }, { gap: small ? 6 : 10, marginTop: desktop ? 0 : 12 }]}>
+                <View style={s.between}>
+                  <Text style={s.eyebrow}>TRACKS</Text>
+                  <Btn
+                    label="Clear all tracks"
+                    disabled={!l.filled || l.busy}
+                    action={() => open('clear')}
+                    style={[s.row, { height: 36, gap: 6 }]}
+                  >
+                    <Trash2 size={14} color={dim} />
+                    <Text style={s.caption}>Clear all</Text>
+                  </Btn>
+                </View>
+                {l.tracks.map((track, i) => {
+                  const active = l.selected === i,
+                    c = colors[i],
+                    has = !!track.take
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        s.row,
+                        s.strip,
+                        {
+                          height: desktop ? 82 : small ? 52 : 61,
+                          borderColor: active ? c : line,
+                          backgroundColor: active ? c + '10' : '#1b1c1f',
+                        },
+                      ]}
+                    >
+                      <Btn
+                        label={'Select track ' + (i + 1)}
+                        disabled={l.busy && !active}
+                        action={() => l.select(i)}
+                        style={[
+                          s.row,
+                          { alignSelf: 'stretch', flex: 1, gap: 16, paddingLeft: 14, paddingRight: 7 },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 21, fontFamily: bold, color: c, letterSpacing: -0.9 }}>
+                          0{i + 1}
+                        </Text>
+                        <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
+                          <Wave track={track} color={c} reduce={l.reduce} />
+                          {(l.playing || status === 'Recording') && (has || (active && l.busy)) && (
+                            <View
+                              style={{
+                                position: 'absolute',
+                                left: l.clock.fraction * 100 + '%',
+                                height: '100%',
+                                width: 2,
+                                backgroundColor: white,
+                              }}
+                            />
+                          )}
+                        </View>
+                      </Btn>
+                      {has ? (
+                        <>
+                          <Btn
+                            label={(track.muted ? 'Unmute' : 'Mute') + ' track ' + (i + 1)}
+                            style={s.hit}
+                            disabled={l.busy}
+                            action={() => l.edit(i, { muted: !track.muted })}
+                          >
+                            {track.muted ? (
+                              <VolumeX color={dim} size={19} />
+                            ) : (
+                              <Volume2 color={c} size={19} />
+                            )}
+                          </Btn>
+                          <Btn
+                            label={'Track ' + (i + 1) + ' options'}
+                            style={s.hit}
+                            disabled={l.busy}
+                            action={() => {
+                              l.select(i)
+                              open('track')
+                            }}
+                          >
+                            <Ellipsis color={dim} size={20} />
+                          </Btn>
+                        </>
+                      ) : (
+                        <Btn
+                          label={'Add track ' + (i + 1)}
+                          disabled={l.busy}
+                          action={() => l.record(i)}
+                          style={[s.row, { gap: 6, width: 75, height: 42 }]}
+                        >
+                          {active ? (
+                            <View style={{ width: 10, height: 10, borderRadius: 6, backgroundColor: c }} />
+                          ) : (
+                            <Plus color={dim} size={15} />
+                          )}
+                          <Text style={[s.caption, { color: active ? c : dim }]}>
+                            {active ? (l.busy ? 'Active' : 'Armed') : 'Add'}
+                          </Text>
+                        </Btn>
+                      )}
+                    </View>
+                  )
+                })}
+                <Btn
+                  label={l.reduce ? 'Disable bleed reduction' : 'Enable bleed reduction'}
+                  disabled={l.busy}
+                  action={l.toggle}
+                  style={[s.between, { paddingVertical: 10, gap: 10 }]}
+                >
+                  <AudioLines size={20} color={l.reduce ? accent : dim} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.body, { color: white }]}>Reduce speaker bleed</Text>
+                    <Text style={s.caption}>
+                      {l.reduce
+                        ? 'Stay quiet during the listening pass.'
+                        : 'For layering without headphones'}
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      width: 43,
+                      height: 25,
+                      borderRadius: 20,
+                      backgroundColor: l.reduce ? accent : '#44454b',
+                      padding: 3,
+                      alignItems: l.reduce ? 'flex-end' : 'flex-start',
+                    }}
+                  >
+                    <View style={{ width: 19, height: 19, borderRadius: 12, backgroundColor: white }} />
+                  </View>
+                </Btn>
+              </View>
+            </View>
+            {!!l.message && !panel && (
+              <Text accessibilityRole="alert" style={s.error}>
+                {l.message}
+              </Text>
+            )}
+          </View>
+          <View style={[s.between, { paddingTop: 12, borderTopWidth: 1, borderColor: line }]}>
+            <Btn
+              label="Select input"
+              action={() => open('settings')}
+              disabled={l.busy}
+              style={[s.row, { gap: 6, maxWidth: '65%', minHeight: 35 }]}
+            >
+              <Mic size={15} color={dim} />
+              <Text numberOfLines={1} style={[s.caption, { flexShrink: 1 }]}>
+                {l.device.uid ? l.device.name : l.route || 'Default input'}
+              </Text>
+              <ChevronRight size={14} color={dim} />
+            </Btn>
+            <Text style={s.caption}>4/4 · 48 kHz</Text>
+          </View>
+        </View>
+      </ScrollView>
+      <Modal visible={!!panel} transparent onRequestClose={dismiss} animationType="fade">
+        <View style={[s.center, { backgroundColor: '#050506ba', flex: 1, padding: 16 }]}>
+          <Pressable accessibilityLabel="Dismiss" onPress={dismiss} style={StyleSheet.absoluteFill} />
+          <View style={s.modal}>
+            <View style={s.between}>
+              <Text style={[s.main, { fontSize: 22 }]}>
+                {panel === 'settings'
+                  ? 'Audio settings'
+                  : panel === 'clear'
+                    ? 'Clear all tracks?'
+                    : panel === 'retake'
+                      ? 'Replace track ' + (l.selected + 1) + '?'
+                      : 'Track 0' + (l.selected + 1)}
+              </Text>
+              <Btn label="Close" style={s.hit} action={dismiss}>
+                <X color={dim} size={22} />
+              </Btn>
+            </View>
+            <ScrollView contentContainerStyle={{ gap: 16, paddingVertical: 12 }}>
+              {panel === 'settings' ? (
+                <>
+                  <Text style={s.eyebrow}>RECORDING INPUT</Text>
+                  {[system, ...l.devices].map((d) => (
+                    <Btn
+                      label={'Use ' + d.name}
+                      action={() => l.choose(d)}
+                      key={d.uid}
+                      style={[s.between, { minHeight: 38 }]}
+                    >
+                      <Text style={[s.main, { flex: 1 }]}>{d.name}</Text>
+                      {d.uid === l.device.uid && <Check color={accent} size={20} />}
+                    </Btn>
+                  ))}
+                  {Platform.OS !== 'android' && (
+                    <Btn label="Find inputs" style={s.settings} disabled={l.searching} action={l.scan}>
+                      <Text style={s.main}>{l.searching ? 'Checking…' : 'Find connected inputs'}</Text>
+                    </Btn>
+                  )}
+                  <Text style={s.body}>
+                    {Platform.OS === 'android'
+                      ? 'Android chooses the recording source. Connect a USB interface before recording. Bluetooth mic selection is unavailable here.'
+                      : 'Connect your USB interface or pair a Bluetooth microphone, then check for inputs. Wireless audio can add delay.'}
+                  </Text>
+                  {!!l.message && <Text style={s.error}>{l.message}</Text>}
+                  <Text style={s.eyebrow}>RECORDING OFFSET</Text>
+                  <Step value={l.offset} unit="ms" min={-100} max={300} step={10} action={l.setOffset} />
+                  <Text style={s.body}>
+                    Increase if new takes sound late. Changes apply to future recordings.
+                  </Text>
+                  <Text style={s.body}>
+                    Choose tempo and length before recording. Play after four clicks. With bleed reduction
+                    on, stay quiet for one extra pass on layered takes. Keep the phone still and volume
+                    steady.
+                  </Text>
+                  <Text style={s.body}>Tracks live in memory. Export your mix before leaving.</Text>
+                </>
+              ) : panel === 'track' ? (
+                <>
+                  <View style={s.between}>
+                    <Text style={s.body}>Volume</Text>
+                    <Step
+                      value={Math.round(current.gain * 100)}
+                      unit="%"
+                      min={0}
+                      max={150}
+                      step={10}
+                      action={(n) => l.edit(l.selected, { gain: n / 100 })}
+                    />
+                  </View>
+                  <Btn label="Replace take" style={s.settings} action={() => open('retake')}>
+                    <Text style={s.main}>Record again</Text>
+                  </Btn>
+                  <Btn
+                    label="Remove take"
+                    style={s.settings}
+                    action={() => {
+                      l.clear(l.selected)
+                      dismiss()
+                    }}
+                  >
+                    <Text style={[s.main, { color: accent }]}>Clear track</Text>
+                  </Btn>
+                </>
+              ) : (
+                <>
+                  <Text style={s.body}>
+                    {panel === 'clear'
+                      ? 'Export a WAV first if you want to keep this mix.'
+                      : 'The existing part will play as backing. The new take replaces it when recording finishes.'}
+                  </Text>
+                  <Btn
+                    label="Confirm"
+                    style={[s.settings, { backgroundColor: accent }]}
+                    action={() => {
+                      if (panel === 'clear') l.clear()
+                      else void l.record()
+                      dismiss()
+                    }}
+                  >
+                    <Text style={[s.main, { color: ink }]}>
+                      {panel === 'clear' ? 'Clear tracks' : 'Start count-in'}
+                    </Text>
+                  </Btn>
+                </>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  )
+}
+
+export default function App() {
+  const [ready, error] = useFonts({ SpaceGrotesk_700Bold, SpaceGrotesk_500Medium })
+  return <SafeAreaProvider style={s.page}>{(ready || error) && <Studio />}</SafeAreaProvider>
+}
+
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: ink },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  caption: { fontFamily: med, fontSize: 13, color: dim },
+  main: { fontFamily: bold, fontSize: 16, color: white },
+  body: { fontFamily: med, fontSize: 15, color: dim, lineHeight: 21 },
+  eyebrow: { fontFamily: bold, color: dim, fontSize: 12, letterSpacing: 1.6 },
+  hit: { minWidth: 38, minHeight: 42 },
+  side: { width: 56, height: 66, gap: 6 },
+  pill: {
+    paddingHorizontal: 14,
+    height: 38,
+    borderWidth: 1,
+    borderColor: '#4c4d52',
+    gap: 7,
+    borderRadius: 24,
+  },
+  settings: {
+    borderWidth: 1,
+    borderColor: line,
+    borderRadius: 15,
+    backgroundColor: '#1c1d20',
+    minHeight: 50,
+    paddingHorizontal: 5,
+  },
+  strip: { paddingRight: 5, borderWidth: 1, borderRadius: 15 },
+  error: { color: '#ff9873', textAlign: 'center', padding: 8, fontFamily: med },
+  modal: {
+    backgroundColor: '#202124',
+    width: '100%',
+    maxWidth: 425,
+    maxHeight: '88%',
+    borderRadius: 22,
+    padding: 22,
+    borderColor: line,
+    borderWidth: 1,
+  },
+})

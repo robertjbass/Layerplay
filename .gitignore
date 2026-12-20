@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+dist/
+ios/
+android/
+*.log
+.env*
+.DS_Store
+Layerplay-Expo.png
