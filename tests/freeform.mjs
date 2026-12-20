@@ -79,7 +79,11 @@ try {
   assert.ok(await btn('Finish').isVisible())
   await click('Finish')
   await visible('Record new layer')
+  await page.waitForFunction(() => window.locks === 1)
+  await click('Pause loop')
   await page.waitForFunction(() => window.locks === 0)
+  await click('Resume loop')
+  await page.waitForFunction(() => window.locks === 1)
   assert.deepEqual(await location('Record new layer'), anchor)
   const n = await exportFrames()
   assert.ok(n > RATE * 2.5 && n < RATE * 4.8)
@@ -148,9 +152,44 @@ try {
   await click('Cancel take')
   await page.waitForFunction(() => window.locks === 0)
   await visible('Mute track 1')
+  await click('Loop setup')
+  await click('Increase %')
+  await click('Increase %')
+  await click('Close')
+  await click('At loop end: Overdub')
+  await visible('At loop end: New track')
+  const opens = await page.evaluate(() => window.openCount)
+  await page.evaluate(() => {
+    window.plays = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.plays.push([this.loopStart, this.buffer.duration])
+      return start.apply(this, args)
+    }
+  })
+  await click('Record new layer')
+  await page.getByText('Count in', { exact: true }).waitFor()
+  await page.getByText('Recording layer 2').waitFor()
+  await page.getByText('Recording layer 3').waitFor()
+  await visible('Mute track 2')
+  await click('At loop end: New track')
+  await visible('At loop end: Play only')
+  await visible('Pause loop')
+  await visible('Mute track 3')
+  assert.equal(await btn('Mute track 4').count(), 0)
+  const sources = await page.evaluate(() => window.plays)
+  assert.equal(sources.length, 2)
+  assert.equal(sources[0][0], 2.5)
+  assert.ok(Math.abs(sources[0][1] - 2.5 - n2 / RATE) < 0.001)
+  assert.equal(await page.evaluate(() => window.openCount), opens + 1)
+  assert.equal(await exportFrames(), n2)
+  await click('Loop setup')
+  await page.getByText('150 %', { exact: true }).waitFor()
+  await click('Close')
+  await click('Stop loop')
   assert.deepEqual(errors, [])
   console.log(
-    'Freeform passed both paths, first-take duration, optional metronome and count-in, continuous mic, layered export, undo and cancel.',
+    'Passed count-in, wake lock, continuous layering, overdub, new track, play only, volume, export, undo and cancel.',
   )
 } catch (e) {
   console.error(errors, await page.locator('body').innerText())

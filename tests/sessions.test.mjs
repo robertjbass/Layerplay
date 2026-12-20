@@ -31,6 +31,8 @@ function state() {
     bars: 4,
     mode: 'Visual',
     sound: 'A',
+    guideVolume: 2.25,
+    passMode: 'New track',
     freeform: false,
     immediate: true,
     freeCount: false,

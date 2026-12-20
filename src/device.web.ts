@@ -1,6 +1,15 @@
 import { listenForStop } from './voice.web'
 export { voiceAvailable } from './voice.web'
-import { RATE, resample, wav, peakMeter, type Playback, type Input, type Device } from './audio'
+import {
+  RATE,
+  resample,
+  wav,
+  peakMeter,
+  type LayerPlayback,
+  type Playback,
+  type Input,
+  type Device,
+} from './audio'
 
 import type { Routing, CurrentRoute } from './routes'
 export const canChooseOutput = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype
@@ -8,6 +17,7 @@ export const canChooseInput = true
 export const RoutePicker = null
 type RoutedContext = AudioContext & { sinkId?: string; setSinkId(id: string): Promise<void> }
 let ctx: RoutedContext | undefined
+let liveSource: MediaStreamAudioSourceNode | undefined
 let track: MediaStreamTrack | undefined
 let sinks: Device[] = []
 export function currentRoute(): CurrentRoute {
@@ -136,6 +146,7 @@ export async function capture(route: Routing): Promise<Input> {
       buffers.push(data.block)
       meter.feed(data.block)
     }
+    liveSource = source
     source.connect(recorder).connect(audio.destination)
     async function snapshot() {
       const pcm = new Float32Array(buffers.length * 256)
@@ -150,10 +161,23 @@ export async function capture(route: Routing): Promise<Input> {
       time: () => (first === -1 ? 0 : audio.currentTime - first / audio.sampleRate),
       close() {
         if (track === mic.getAudioTracks()[0]) track = undefined
+        if (liveSource === source) liveSource = undefined
         recorder.port.close()
         source.disconnect()
         recorder.disconnect()
         mic.getTracks().forEach((t) => t.stop())
+      },
+      async readFrames(from, count) {
+        if (audio.sampleRate !== RATE) return (await snapshot()).subarray(from, from + count)
+        const data = new Float32Array(Math.max(0, Math.min(count, buffers.length * 256 - from)))
+        for (let offset = 0; offset < data.length;) {
+          const i = from + offset
+          const block = buffers[Math.floor(i / 256)]
+          const part = block.subarray(i % 256, (i % 256) + data.length - offset)
+          data.set(part, offset)
+          offset += part.length
+        }
+        return data
       },
       snapshot,
       finish: snapshot,
@@ -195,4 +219,55 @@ export async function save(samples: Float32Array) {
   link.download = 'Layerplay-' + Date.now() + '.wav'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+}
+
+// One source plays the lead-in exactly once, then repeats the backing only.
+// The delay line returns past passes, never a direct live microphone signal.
+export async function playLayers(
+  route: Routing,
+  samples: Float32Array,
+  intro: number,
+  first: number,
+  offset: number,
+): Promise<LayerPlayback> {
+  await selectRoute(route)
+  const audio = await context()
+  const source = audio.createBufferSource()
+  const buffer = audio.createBuffer(1, samples.length, RATE)
+  buffer.getChannelData(0).set(samples)
+  source.buffer = buffer
+  source.loop = true
+  source.loopStart = intro / RATE
+  source.loopEnd = samples.length / RATE
+  source.connect(audio.destination)
+  const start = audio.currentTime + 0.012
+  const cycle = (samples.length - intro) / RATE
+  const mic = liveSource
+  const gate = audio.createGain()
+  gate.gain.value = 0
+  gate.gain.setValueAtTime(1, start + Math.max(0, (intro - first + offset) / RATE))
+  const delay = audio.createDelay(Math.min(179.9, cycle + 1))
+  const repeat = audio.createDelay(Math.min(179.9, cycle + 1))
+  if (cycle < 179 && cycle - offset / RATE > 0.003) {
+    delay.delayTime.value = cycle - offset / RATE
+    repeat.delayTime.value = cycle
+    mic?.connect(gate)
+    gate.connect(delay)
+    delay.connect(audio.destination)
+    delay.connect(repeat)
+    repeat.connect(repeat)
+    repeat.connect(audio.destination)
+  }
+  source.start(start, first / RATE)
+  return {
+    time: () => first / RATE + Math.max(0, audio.currentTime - start),
+    stop() {
+      source.stop()
+      source.disconnect()
+      if (mic === liveSource && cycle < 179 && cycle - offset / RATE > 0.003) mic?.disconnect(gate)
+      gate.disconnect()
+      delay.disconnect()
+      repeat.disconnect()
+    },
+  }
 }

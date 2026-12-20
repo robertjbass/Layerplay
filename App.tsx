@@ -33,6 +33,7 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat2,
   SlidersHorizontal,
   Square,
   Trash2,
@@ -42,6 +43,7 @@ import {
   X,
 } from 'lucide-react-native'
 import { canChooseOutput, canChooseInput, RoutePicker } from './src/device'
+import { BetaUpdater } from './src/BetaUpdater'
 import { TrimEditor } from './src/TrimEditor'
 import { maxBpm, minBpm, tapTempo } from './src/tempo'
 import { system, useLooper } from './src/useLooper'
@@ -58,7 +60,7 @@ const previewLabel = process.env.EXPO_PUBLIC_LAYERPLAY_PREVIEW
 const nextMetronome = { Off: 'Visual', Visual: 'Audio', Audio: 'Off' } as const
 const bold = 'SpaceGrotesk_700Bold',
   med = 'SpaceGrotesk_500Medium'
-function KeepRecordingAwake() {
+function KeepAudioAwake() {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true })
   return null
 }
@@ -874,6 +876,18 @@ function LoopSetup({ l }: { l: Looper }) {
         </View>
       )}
       <View style={s.between}>
+        <Text style={s.body}>Metronome volume</Text>
+        <Step
+          unit="%"
+          value={Math.round(l.guideVolume * 100)}
+          min={0}
+          max={300}
+          step={25}
+          disabled={l.busy && !l.previewingTempo}
+          action={(n) => l.changeGuideVolume(n / 100)}
+        />
+      </View>
+      <View style={s.between}>
         <Btn
           label={l.countIn ? 'Disable count-in' : 'Enable count-in'}
           disabled={l.busy}
@@ -934,6 +948,21 @@ function LoopSetup({ l }: { l: Looper }) {
             {l.immediate
               ? 'Finish starts recording a new layer right away.'
               : 'Finish starts playback. Tap Layer when ready.'}
+          </Text>
+        </View>
+      )}
+      {l.filled && (
+        <View style={{ gap: 6 }}>
+          <Text style={s.eyebrow}>AT THE END OF A LAYER</Text>
+          <Btn label="Change layer behavior" style={s.settings} action={l.cyclePass}>
+            <Text style={s.main}>{l.passMode}</Text>
+          </Btn>
+          <Text style={s.caption}>
+            {l.passMode === 'Play only'
+              ? 'Finish the layer at the loop end and keep playing.'
+              : l.passMode === 'Overdub'
+                ? 'Keep recording over the same track on each pass.'
+                : 'Start a separate track every time the loop repeats.'}
           </Text>
         </View>
       )}
@@ -1225,7 +1254,7 @@ function Studio() {
   }
   return (
     <SafeAreaView style={s.page}>
-      {l.busy && !l.previewingTempo && <KeepRecordingAwake />}
+      {(l.busy || l.playing) && <KeepAudioAwake />}
       <StatusBar barStyle="light-content" />
       <View style={{ flex: 1, alignItems: 'center' }}>
         <View
@@ -1334,7 +1363,7 @@ function Studio() {
                     <Text style={[s.body, { color: l.mode === 'Off' ? dim : white }]}>{l.mode}</Text>
                   </Btn>
                 </View>
-                <View style={[s.center, { height: 34 }]}>
+                <View style={[s.row, { justifyContent: 'center', height: 36, gap: width < 360 ? 5 : 10 }]}>
                   {l.guiding ? (
                     <View style={[s.row, { gap: 6 }]}>
                       {[1, 2, 3, 4].map((n) => {
@@ -1381,16 +1410,35 @@ function Studio() {
                           Count-in · {l.countIn ? '4 beats' : 'Off'}
                         </Text>
                       </Btn>
-                      <Text style={s.caption}>
-                        {l.filled
-                          ? l.cycle.toFixed(2) + 's loop'
-                          : l.freeform
+                      {!l.filled && (
+                        <Text style={s.caption}>
+                          {l.freeform
                             ? l.immediate
                               ? 'Layer immediately'
                               : 'Play first'
                             : l.bars + (l.bars === 1 ? ' bar' : ' bars')}
-                      </Text>
+                        </Text>
+                      )}
                     </View>
+                  )}
+                  {l.filled && (
+                    <Btn
+                      label={'At loop end: ' + l.passMode}
+                      action={l.cyclePass}
+                      style={[
+                        s.row,
+                        {
+                          height: 36,
+                          borderRadius: 18,
+                          paddingHorizontal: 10,
+                          gap: 5,
+                          backgroundColor: '#20352e',
+                        },
+                      ]}
+                    >
+                      <Repeat2 size={15} color="#6ed7b2" />
+                      <Text style={[s.caption, { color: '#86e4c4' }]}>{l.passMode}</Text>
+                    </Btn>
                   )}
                 </View>
                 <Turntable l={l} size={size} record={record} />
@@ -1657,6 +1705,7 @@ function Studio() {
                 />
               ) : panel === 'settings' ? (
                 <>
+                  <BetaUpdater disabled={l.busy || l.playing || l.library.saving} />
                   <AudioSetup l={l} />
                   <Text style={s.eyebrow}>HANDS-FREE STOP</Text>
                   {Platform.OS === 'web' ? (

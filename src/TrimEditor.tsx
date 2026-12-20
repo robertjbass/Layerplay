@@ -16,7 +16,7 @@ type Props = {
   playing: boolean
   progress: number
   message: string
-  preview(region: Region, join?: boolean): void
+  preview(region: Region, join?: boolean, seekSeconds?: number): void
   stop(): void
   apply(region: Region): void
 }
@@ -118,7 +118,42 @@ export function TrimEditor({
   const ratio = (frame: number) => (frame - view.from) / size
   const start = clamp(ratio(draft.from), 0, 1)
   const end = clamp(ratio(draft.to), 0, 1)
-  const head = ratio(draft.from + progress * span)
+  const [scrub, setScrub] = useState<number>()
+  const cursor = scrub ?? (playing ? progress : 0)
+  const head = ratio(draft.from + cursor * span)
+  // Seek once on release. Rebuilding long mixes on every pointer event would
+  // repeatedly start players and make fine positioning very difficult.
+  const seek = useRef(0)
+  const anchor = useRef(0)
+  const dragged = useRef(false)
+  const latest = useRef({ draft, playing, stop, preview })
+  latest.current = { draft, playing, stop, preview }
+  function moveCursor(fraction: number) {
+    seek.current = clamp(fraction, 0, 1 - 1 / span)
+    setScrub(seek.current)
+  }
+  function audition() {
+    const { draft, preview } = latest.current
+    setScrub(undefined)
+    preview(draft, false, ((draft.to - draft.from) * seek.current) / RATE)
+  }
+  const [railWidth, setRailWidth] = useState(1)
+  const rail = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderGrant: (e) => {
+          if (latest.current.playing) latest.current.stop()
+          anchor.current = e.nativeEvent.locationX
+          moveCursor(anchor.current / railWidth)
+        },
+        onPanResponderMove: (_, g) => moveCursor((anchor.current + g.dx) / railWidth),
+        onPanResponderRelease: audition,
+        onPanResponderTerminate: () => setScrub(undefined),
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [railWidth, span],
+  )
   const fineMs = zoom >= 8 ? 1 : zoom >= 4 ? 5 : 10
   const dragStart = useRef(0)
   const visible = useRef(view)
@@ -157,17 +192,29 @@ export function TrimEditor({
   const pan = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => size < total,
-        onPanResponderGrant: () => {
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderGrant: (e) => {
           dragView.current = visible.current
+          dragged.current = false
+          anchor.current = e.nativeEvent.locationX
+          if (size === total && latest.current.playing) latest.current.stop()
         },
         onPanResponderMove: (_, g) => {
-          if (g.numberActiveTouches !== 1) return
-          setView(windowAt(total, total / size, dragView.current.from - (g.dx * size) / width, 0))
+          if (g.numberActiveTouches !== 1 || (Math.abs(g.dx) < 3 && !dragged.current)) return
+          dragged.current = true
+          if (size === total)
+            moveCursor(((anchor.current + g.dx - (draft.from / size) * width) * size) / (span * width))
+          else setView(windowAt(total, total / size, dragView.current.from - (g.dx * size) / width, 0))
         },
+        onPanResponderRelease: () => {
+          if (!dragged.current)
+            moveCursor((dragView.current.from + (size * anchor.current) / width - draft.from) / span)
+          if (!dragged.current || size === total) audition()
+        },
+        onPanResponderTerminate: () => setScrub(undefined),
         onPanResponderTerminationRequest: () => false,
       }),
-    [width, size, total],
+    [width, size, total, span, draft.from],
   )
   function adjust(edge: Edge, dir: number) {
     if (playing) stop()
@@ -234,6 +281,35 @@ export function TrimEditor({
           1.3,
         )}
         {btn('Preview loop join', 'Hear join', () => preview(draft, true), false, false, 1)}
+      </View>
+      <View style={[t.row, { gap: 12 }]}>
+        <Text style={[t.text, { color, width: 58 }]}>{((cursor * span) / RATE).toFixed(2)}s</Text>
+        <View
+          {...rail.panHandlers}
+          accessibilityLabel="Scrub preview"
+          testID="trim-scrub"
+          onLayout={(e) => setRailWidth(e.nativeEvent.layout.width)}
+          style={{ flex: 1, height: 40, justifyContent: 'center', ...{ touchAction: 'none' } }}
+        >
+          <View pointerEvents="none" style={{ height: 5, backgroundColor: '#45474d', borderRadius: 3 }}>
+            <View
+              style={{ width: cursor * 100 + '%', height: 5, backgroundColor: color, borderRadius: 3 }}
+            />
+            <View
+              style={{
+                position: 'absolute',
+                left: cursor * 100 + '%',
+                marginLeft: -8,
+                top: -6,
+                width: 17,
+                height: 17,
+                borderRadius: 9,
+                backgroundColor: 'white',
+              }}
+            />
+          </View>
+        </View>
+        <Text style={[t.info, { marginLeft: 2 }]}>Scrub</Text>
       </View>
       {!!message && <Text style={[t.info, { color: '#ff9873' }]}>{message}</Text>}
       <View style={t.row}>
@@ -304,7 +380,7 @@ export function TrimEditor({
               borderBottomWidth: 2,
             }}
           />
-          {playing && head >= 0 && head <= 1 && (
+          {(playing || scrub !== undefined) && head >= 0 && head <= 1 && (
             <View
               pointerEvents="none"
               style={{
@@ -320,10 +396,7 @@ export function TrimEditor({
           <View
             accessibilityLabel="Waveform"
             {...pan.panHandlers}
-            style={[
-              StyleSheet.absoluteFill,
-              { position: 'absolute', ...{ touchAction: zoom > 1 ? 'none' : 'auto' } },
-            ]}
+            style={[StyleSheet.absoluteFill, { position: 'absolute', ...{ touchAction: 'none' } }]}
           />
           {(['from', 'to'] as const).map((edge) => {
             const at = ratio(draft[edge])
@@ -455,7 +528,7 @@ export function TrimEditor({
         {btn('Apply trim', 'Apply trim', () => apply(draft), true, false, 1.25)}
       </View>
       <Text style={t.info}>
-        Tap Start or End to focus zoom. Drag the waveform to pan. Trimming affects all tracks and keeps the
+        Tap the waveform or drag Scrub to listen. When zoomed, drag the waveform to pan. Trimming keeps the
         originals.
       </Text>
     </View>

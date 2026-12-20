@@ -152,6 +152,18 @@ try {
   await click('Snap Note')
   await page.getByText('Snap to detected note starts').waitFor()
   await click('Snap Beat')
+  const scrub = await page.getByTestId('trim-scrub').boundingBox()
+  const startX = scrub.x + scrub.width * 0.15
+  await page.mouse.move(startX, scrub.y + 18)
+  await page.mouse.down()
+  await page.mouse.move(scrub.x + scrub.width * 0.66, scrub.y + 18, { steps: 7 })
+  await page.mouse.up()
+  await button('Stop preview').waitFor()
+  const cursor = await page
+    .getByTestId('trim-scrub')
+    .evaluate((node) => parseFloat(node.previousElementSibling.innerText))
+  assert.ok(cursor > 1.5 && cursor < 2.4, 'scrub plays from the selected position, got ' + cursor)
+  await click('Stop preview')
   await click('Preview trim')
   await page.waitForTimeout(625)
   await page.screenshot({ path: join(tmpdir(), 'layerplay-grid.png') })

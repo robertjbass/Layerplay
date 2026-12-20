@@ -9,9 +9,18 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from 'expo-audio'
-import { File, Paths } from 'expo-file-system'
+import { File, FileMode, Paths } from 'expo-file-system'
 import { isAvailableAsync, shareAsync } from 'expo-sharing'
-import { RATE, readWav, wav, peakMeter, type Device, type Input, type Playback } from './audio'
+import {
+  RATE,
+  readWav,
+  wav,
+  peakMeter,
+  type Device,
+  type LayerPlayback,
+  type Input,
+  type Playback,
+} from './audio'
 
 type Router = {
   configure(input: string, output: string): Promise<void>
@@ -23,6 +32,8 @@ type Router = {
   micLevel(uri: string): number
   finishMic(uri: string): void
   closeMic(uri: string): void
+  playLayers(uri: string, uid: string, intro: number, first: number): Promise<void>
+  align(uri: string, frame: number): void
   play(uri: string, uid: string, loop: boolean): Promise<void>
   position(uri: string): number
   stop(uri: string): void
@@ -169,6 +180,20 @@ export async function capture(route: Routing): Promise<Input> {
       level: () => router.micLevel?.(uri) ?? 0,
       close: () => router.closeMic(uri),
       time: () => router.micTime(uri),
+      async readFrames(from, count) {
+        if (!count) return new Float32Array()
+        const handle = new File(uri).open(FileMode.ReadOnly)
+        try {
+          handle.offset = from * 2
+          const b = await handle.readBytes(count * 2)
+          return Float32Array.from(
+            new Int16Array(b.buffer, b.byteOffset, Math.floor(b.byteLength / 2)),
+            (v) => v / 32768,
+          )
+        } finally {
+          handle.close()
+        }
+      },
       snapshot,
       async finish() {
         router.finishMic(uri)
@@ -279,5 +304,57 @@ export async function save(samples: Float32Array) {
     await shareAsync(file.uri, { mimeType: 'audio/wav', UTI: 'com.microsoft.waveform-audio' })
   } finally {
     discard(file.uri)
+  }
+}
+
+export async function playLayers(
+  route: Routing,
+  samples: Float32Array,
+  intro: number,
+  first: number,
+  _offset: number,
+): Promise<LayerPlayback> {
+  if (bridge?.playLayers && !ios) {
+    const router = bridge
+    const file = await write(samples, 'layers-' + Date.now() + '-' + sequence++)
+    try {
+      await router.playLayers(file.uri, route.output.uid, intro, first)
+      return {
+        time: () => first / RATE + router.position(file.uri),
+        align: (frame) => router.align(file.uri, frame),
+        stop() {
+          router.stop(file.uri)
+          discard(file.uri)
+        },
+      }
+    } catch (e) {
+      discard(file.uri)
+      throw e
+    }
+  }
+  // Expo's player has no loop-start marker. Include the entire first pass
+  // with its count-in, then replace the player with the updated backing.
+  const n = samples.length - intro
+  const firstPass = new Float32Array(intro + 2 * n)
+  firstPass.set(samples)
+  firstPass.set(samples.subarray(intro), samples.length)
+  let player = await play(route, firstPass, false, first / RATE)
+  let start = 0,
+    closed = false
+  return {
+    time: () => start + player.time(),
+    async refresh(backing) {
+      const elapsed = start + player.time()
+      const phase = ((elapsed * RATE - intro) % n) / RATE
+      const next = await play(route, backing, true, phase)
+      if (closed) return next.stop()
+      player.stop()
+      player = next
+      start = elapsed - phase
+    },
+    stop() {
+      closed = true
+      player.stop()
+    },
   }
 }

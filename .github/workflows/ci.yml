@@ -39,7 +39,7 @@ jobs:
           npm run test:browser
       - name: Save screenshots for failed tests
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: browser-screenshots
           path: /tmp/layerplay-*.png
