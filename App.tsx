@@ -7,6 +7,7 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
   type ViewStyle,
@@ -22,6 +23,8 @@ import {
   Check,
   ChevronRight,
   Download,
+  Ellipsis,
+  FolderOpen,
   ChevronDown,
   Metronome,
   Minus,
@@ -628,6 +631,207 @@ function LoopSetup({ l }: { l: Looper }) {
   )
 }
 
+function Library({ library }: { library: Looper['library'] }) {
+  const [options, choose] = useState('')
+  const [action, change] = useState<'rename' | 'delete' | null>(null)
+  const [name, edit] = useState('')
+  const latest = library.items[0]
+  const locked = library.pending || library.saving
+  const welcome = library.panel === 'welcome' && latest
+  const reset = () => {
+    choose('')
+    change(null)
+  }
+  return (
+    <>
+      {!!library.error && <Text style={s.error}>{library.error}</Text>}
+      {!!library.failure && (
+        <Btn label="Retry save" style={s.settings} action={library.retry}>
+          <Text style={s.error}>{library.failure} Retry</Text>
+        </Btn>
+      )}
+      {welcome ? (
+        <>
+          <Text style={s.eyebrow}>LAST SESSION</Text>
+          <Text style={[s.main, { fontSize: 19 }]}>{latest.name}</Text>
+          <Text style={s.body}>{description(latest)}</Text>
+          <Btn
+            label="Resume last loop"
+            action={() => library.open(latest)}
+            disabled={locked}
+            style={[s.settings, { backgroundColor: accent }]}
+          >
+            <Text style={[s.main, { color: ink }]}>Resume last loop</Text>
+          </Btn>
+          <Btn label="Start new" action={library.startNew} disabled={locked} style={s.settings}>
+            <Text style={s.main}>Start new</Text>
+          </Btn>
+          <Btn label="Browse my loops" action={library.show} disabled={locked} style={{ minHeight: 44 }}>
+            <Text style={s.body}>Browse all loops</Text>
+          </Btn>
+        </>
+      ) : (
+        <>
+          <Btn
+            label="Start new"
+            action={library.startNew}
+            disabled={locked || !!library.failure}
+            style={[s.settings, s.row, { gap: 8 }]}
+          >
+            <Plus color={accent} size={19} />
+            <Text style={s.main}>Start new</Text>
+          </Btn>
+          {!latest && (
+            <Text style={s.body}>Your first loop will appear here when you finish recording.</Text>
+          )}
+          {library.items.map((item) => {
+            const selected = options === item.id
+            const current = library.current === item.id
+            return (
+              <View
+                key={item.id}
+                style={[
+                  s.settings,
+                  {
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    gap: 10,
+                    borderColor: current ? accent : line,
+                  },
+                ]}
+              >
+                <View style={s.between}>
+                  <Btn
+                    label={'Open ' + item.name}
+                    action={() => (current ? library.close() : library.open(item))}
+                    disabled={locked || !!library.failure}
+                    style={{ alignItems: 'flex-start', gap: 6, flex: 1, minHeight: 52 }}
+                  >
+                    {current && <Text style={[s.eyebrow, { color: accent }]}>CURRENT</Text>}
+                    <Text style={s.main}>{item.name}</Text>
+                    <Text style={s.caption}>{description(item)}</Text>
+                  </Btn>
+                  <Btn
+                    label={'Options for ' + item.name}
+                    disabled={locked || (current && !!library.failure)}
+                    style={{ width: 42, height: 46 }}
+                    action={() => {
+                      reset()
+                      if (!selected) choose(item.id)
+                    }}
+                  >
+                    <Ellipsis color={white} size={21} />
+                  </Btn>
+                </View>
+                {selected &&
+                  (action === 'rename' ? (
+                    <>
+                      <TextInput
+                        accessibilityLabel="Loop name"
+                        value={name}
+                        onChangeText={edit}
+                        selectTextOnFocus
+                        autoFocus
+                        maxLength={80}
+                        style={[
+                          s.main,
+                          { borderWidth: 1, borderColor: accent, borderRadius: 9, padding: 12 },
+                        ]}
+                      />
+                      <Btn
+                        label="Save name"
+                        disabled={locked || !name.trim()}
+                        style={s.settings}
+                        action={() => {
+                          void library.rename(item, name)
+                          reset()
+                        }}
+                      >
+                        <Text style={[s.main, { color: accent }]}>Save name</Text>
+                      </Btn>
+                    </>
+                  ) : action === 'delete' ? (
+                    <>
+                      <Text style={s.body}>
+                        Delete this loop and all its tracks from this device? This cannot be undone.
+                      </Text>
+                      <Btn
+                        label="Confirm delete"
+                        disabled={locked}
+                        style={s.settings}
+                        action={() => {
+                          void library.remove(item)
+                          reset()
+                        }}
+                      >
+                        <Text style={[s.main, { color: accent }]}>Delete loop</Text>
+                      </Btn>
+                    </>
+                  ) : (
+                    <View style={s.between}>
+                      <Btn
+                        label="Rename loop"
+                        style={s.hit}
+                        disabled={locked}
+                        action={() => {
+                          edit(item.name)
+                          change('rename')
+                        }}
+                      >
+                        <Text style={[s.body, { color: white }]}>Rename</Text>
+                      </Btn>
+                      <Btn
+                        label="Duplicate loop"
+                        style={s.hit}
+                        disabled={locked}
+                        action={() => {
+                          void library.duplicate(item)
+                          reset()
+                        }}
+                      >
+                        <Text style={[s.body, { color: white }]}>Duplicate</Text>
+                      </Btn>
+                      <Btn
+                        label="Delete loop"
+                        style={s.hit}
+                        disabled={locked}
+                        action={() => change('delete')}
+                      >
+                        <Text style={[s.body, { color: accent }]}>Delete</Text>
+                      </Btn>
+                    </View>
+                  ))}
+                {selected && action && (
+                  <Btn label="Cancel" style={s.hit} disabled={locked} action={reset}>
+                    <Text style={s.caption}>Cancel</Text>
+                  </Btn>
+                )}
+              </View>
+            )
+          })}
+          <Text style={s.caption}>
+            Saved {Platform.OS === 'web' ? 'in this browser' : 'on this device'}. Export a WAV to keep a
+            copy of the mix elsewhere.
+          </Text>
+        </>
+      )}
+      {locked && <Text style={s.caption}>{library.saving ? 'Saving…' : 'Working…'}</Text>}
+    </>
+  )
+}
+
+function description(m: Looper['library']['items'][number]) {
+  const count = m.tracks.filter((t) => t.raw).length
+  return (
+    count +
+    (count === 1 ? ' track' : ' tracks') +
+    ' · ' +
+    ((m.region.to - m.region.from) / m.rate).toFixed(1) +
+    's · ' +
+    (m.freeform ? 'Freeform' : m.bpm + ' BPM')
+  )
+}
+
 function Studio() {
   const l = useLooper()
   const { width, height } = useWindowDimensions()
@@ -636,7 +840,10 @@ function Studio() {
   const desktop = width >= 870
   const small = availableHeight < 760 && !desktop
   const trackList = useRef<React.ComponentRef<typeof ScrollView>>(null)
-  const [panel, open] = useState<'setup' | 'settings' | 'track' | 'trim' | 'clear' | 'retake' | null>(null)
+  const [overlay, open] = useState<'setup' | 'settings' | 'track' | 'trim' | 'clear' | 'retake' | null>(
+    null,
+  )
+  const panel = overlay ?? l.library.panel
   const current = l.tracks[l.selected]
   const color = colors[l.selected % colors.length]
   const status = l.clock.phase
@@ -666,6 +873,7 @@ function Studio() {
   const record = () =>
     l.busy ? l.stop() : l.freeform ? l.runFreeform() : current.take ? open('retake') : l.record()
   const dismiss = () => {
+    if (panel === 'library' || panel === 'welcome') return l.library.close()
     if (panel === 'trim' || l.progress) l.stop()
     open(null)
   }
@@ -719,16 +927,28 @@ function Studio() {
                 Layerplay
               </Text>
             </View>
-            <View style={[s.row, { gap: 10 }]}>
+            <View style={[s.row, { gap: width < 400 ? 3 : 9 }]}>
+              <Btn
+                label="My Loops"
+                style={[s.row, { gap: 5, minWidth: 40, minHeight: 44 }]}
+                disabled={l.busy || l.library.saving}
+                action={() => {
+                  l.stop()
+                  l.library.show()
+                }}
+              >
+                <FolderOpen color={white} size={21} />
+                {((!l.filled && width >= 360) || width > 540) && <Text style={s.caption}>My Loops</Text>}
+              </Btn>
               {l.filled && (
                 <Btn
                   label="Export WAV"
                   action={l.download}
                   disabled={!l.tracks.some((t) => t.take && !t.muted) || l.busy || l.sharing}
-                  style={[s.row, s.pill, width < 360 && { paddingHorizontal: 8 }]}
+                  style={[s.row, s.pill, width < 400 && { paddingHorizontal: 8 }]}
                 >
                   <Download size={16} color={white} />
-                  {width >= 360 && <Text style={[s.caption, { color: white }]}>Export</Text>}
+                  {width >= 400 && <Text style={[s.caption, { color: white }]}>Export</Text>}
                 </Btn>
               )}
               <Btn
@@ -840,11 +1060,21 @@ function Studio() {
                 }}
               >
                 <View style={[s.between, { height: 40 }]}>
-                  <Text style={s.eyebrow}>TRACKS</Text>
+                  <View style={[s.row, { gap: 10 }]}>
+                    <Text style={s.eyebrow}>TRACKS</Text>
+                    {l.filled && !l.library.failure && (
+                      <Text style={s.caption}>{l.library.saving ? 'Saving…' : 'Saved'}</Text>
+                    )}
+                  </View>
                   {(l.filled || l.tracks.length > 1) && (
                     <Btn
                       label="Clear all tracks"
-                      disabled={(!l.filled && l.tracks.length === 1) || l.busy}
+                      disabled={
+                        (!l.filled && l.tracks.length === 1) ||
+                        l.busy ||
+                        l.library.saving ||
+                        !!l.library.failure
+                      }
                       action={() => open('clear')}
                       style={[s.row, { height: 40, gap: 6 }]}
                     >
@@ -982,6 +1212,11 @@ function Studio() {
                 </ScrollView>
               </View>
             </View>
+            {!!l.library.failure && !panel && (
+              <Btn label="Retry save" action={l.library.retry} disabled={l.library.saving} style={s.hit}>
+                <Text style={s.error}>{l.library.failure} Retry</Text>
+              </Btn>
+            )}
             {!!l.warning && !panel && (
               <Text accessibilityRole="alert" style={s.error}>
                 {l.warning}
@@ -1001,24 +1236,31 @@ function Studio() {
           <View style={[s.modal, panel === 'trim' && { maxWidth: 590 }]}>
             <View style={s.between}>
               <Text style={[s.main, { fontSize: 22 }]}>
-                {panel === 'setup'
-                  ? 'Loop setup'
-                  : panel === 'settings'
-                    ? 'Audio settings'
-                    : panel === 'trim'
-                      ? 'Trim loop · Track ' + (l.selected + 1)
-                      : panel === 'clear'
-                        ? 'Clear all tracks?'
-                        : panel === 'retake'
-                          ? 'Replace track ' + (l.selected + 1) + '?'
-                          : 'Track ' + String(l.selected + 1).padStart(2, '0')}
+                {panel === 'welcome' || panel === 'library'
+                  ? 'My Loops'
+                  : panel === 'setup'
+                    ? 'Loop setup'
+                    : panel === 'settings'
+                      ? 'Audio settings'
+                      : panel === 'trim'
+                        ? 'Trim loop · Track ' + (l.selected + 1)
+                        : panel === 'clear'
+                          ? 'Clear all tracks?'
+                          : panel === 'retake'
+                            ? 'Replace track ' + (l.selected + 1) + '?'
+                            : 'Track ' + String(l.selected + 1).padStart(2, '0')}
               </Text>
               <Btn label="Close" style={s.hit} action={dismiss}>
                 <X color={dim} size={22} />
               </Btn>
             </View>
-            <ScrollView contentContainerStyle={{ gap: 16, paddingVertical: 12 }}>
-              {panel === 'setup' ? (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 16, paddingVertical: 12 }}
+            >
+              {panel === 'library' || panel === 'welcome' ? (
+                <Library library={l.library} />
+              ) : panel === 'setup' ? (
                 <LoopSetup l={l} />
               ) : panel === 'trim' && current.take ? (
                 <TrimEditor
@@ -1071,7 +1313,9 @@ function Studio() {
                     beats before recording, even with the metronome off. With bleed reduction, stay quiet
                     for the listening pass before the count-in.
                   </Text>
-                  <Text style={s.body}>Tracks live in memory. Export your mix before leaving.</Text>
+                  <Text style={s.body}>
+                    Completed loops save locally in My Loops. Export a WAV to share your mix.
+                  </Text>
                 </>
               ) : panel === 'track' ? (
                 <>
@@ -1094,6 +1338,7 @@ function Studio() {
                   </Btn>
                   <Btn
                     label="Remove take"
+                    disabled={l.library.saving || !!l.library.failure}
                     style={s.settings}
                     action={() => {
                       l.clear(l.selected)
@@ -1107,7 +1352,7 @@ function Studio() {
                 <>
                   <Text style={s.body}>
                     {panel === 'clear'
-                      ? 'Export a WAV first if you want to keep this mix.'
+                      ? 'Start with an empty track. Your saved loop stays in My Loops.'
                       : 'The existing part will play as backing. The new take replaces it when recording finishes.'}
                   </Text>
                   <Btn

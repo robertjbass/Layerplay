@@ -15,7 +15,19 @@ Layerplay opens in **Freeform**. [See the performance screen](docs/performance-p
 5. **4-beat count-in** defaults to off in Freeform and on in Preset. The app remembers each choice separately for the session. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
 6. Preset starts with one track. Tap **Add track** to create and arm a new one, then tap **Record**. Use the cross to remove an empty track. Clear all returns the session to one empty track.
 7. Tap a recorded waveform or track number to open trim, volume, replace and clear. Tap an empty track to arm it. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
-8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. **Export before leaving.** The session lives in memory and is lost on reload or app termination.
+8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. Wait for **Saved** before closing the app. Export creates a separate mix for sharing.
+
+### My Loops
+
+Finish a take to save it automatically. [The folder button](docs/library-preview.png) opens **My Loops** and stops playback. The first launch with saved sessions offers [Resume last loop](docs/resume-preview.png), **Start new** or **Browse all loops**. Reopening a loop restores it paused. Tap a title to open it, or use the three dots to rename, duplicate or delete. Delete requires confirmation. Start new and Clear all leave the last saved loop in the library.
+
+- Track order, original audio, any bleed-reduced version, non-destructive trim, volume, mute, tempo, metronome, count-in, recording mode and layer transition are saved. Undo history, the running playhead, in-progress takes, device routing, calibration offsets and voice permission state are temporary.
+- Wait for **Saved** before closing. If saving fails, free space and tap **Retry**. Export an important mix while you still have the performance available. A WAV contains the audible mix and cannot restore individual tracks.
+- Storage is local to this app installation or browser origin. An Expo Go preview, a standalone phone app and a browser each have separate libraries. Uninstalling the app, clearing site data or browser storage eviction can remove sessions. No Layerplay account or cloud sync is involved.
+
+#### Local format
+
+Each loop has a version 1 JSON manifest that points to immutable 48 kHz mono Float32 PCM files. The phone uses the app's documents directory. The web version stores equivalent records in IndexedDB. A save writes new audio first, publishes a new manifest, then retires the previous manifest and unused audio. The library loads only metadata until a loop opens. Trim and mixer edits reuse existing recordings. Duplicates have their own audio. One minute uses about 11.5 MB per track before any additional cleaned copy.
 
 ### Freeform performance
 
@@ -82,8 +94,8 @@ For native routing, use a [custom Expo build](https://docs.expo.dev/develop/deve
 
 - `npm run typecheck` and `npm test` check types, frame math, speaker subtraction, capture bounds, mix controls, rate conversion and WAV encoding.
 - `npm run bundle` generates iOS and Android JavaScript bundles and the static web build. Phone binaries and signing are separate.
-- Serve the exported site with `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`. In another terminal run `npm run test:browser` with Chrome installed. The tests exercise both loop modes and calibrate against synthetic plucks with a known 175 ms delay. They use synthetic microphone audio, a simulated local speech recognizer for the voice command, and muted output.
-- Physical acceptance checks remain open. Record attacks against a downbeat with the mic, USB and any available Bluetooth mic. Listen for drift and latency. Compare the raw and reduced tracks with a stationary phone speaker. Try disconnecting the device and confirm recovery before relying on it live.
+- Serve the exported site with `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist`. In another terminal run `npm run test:browser` with Chrome installed. The tests exercise both loop modes, calibrate against synthetic plucks with a known 175 ms delay, and compare WAV exports before and after a full browser reload. They use synthetic microphone audio, a simulated local speech recognizer for the voice command, and muted output.
+- Physical acceptance checks remain open. Record a loop, wait for Saved, force-quit, reopen and compare the restored tracks and WAV export. Record attacks against a downbeat with the mic, USB and any available Bluetooth mic. Listen for drift and latency. Compare the raw and reduced tracks with a stationary phone speaker. Try disconnecting the device and confirm recovery before relying on it live.
 
 ## Name
 

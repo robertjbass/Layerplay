@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLibrary } from './useLibrary'
 import { AppState, Platform } from 'react-native'
 import {
   cut,
@@ -52,6 +53,8 @@ export function useLooper() {
   const countIn = freeform ? freeCount : presetCount
   const setCountIn = freeform ? setFreeCount : setPresetCount
   const [tracks, setTracks] = useState(blank)
+  // Pending overdubs belong only to the live display, never to the saved loop.
+  const [draft, showDraft] = useState<{ tracks: Track[]; target: number }>()
   const [history, previous] = useState<Track[]>()
   const [selected, select] = useState(0)
   const [reduce, setReduce] = useState(false)
@@ -92,6 +95,38 @@ export function useLooper() {
   const cycle = (region.to - region.from) / RATE
   const beats = freeform && !filled ? 4 : beatSpan(region.to - region.from, bpm, bars)
 
+  const session = useMemo(
+    () => ({
+      tracks,
+      selected,
+      bpm,
+      bars,
+      mode,
+      freeform,
+      immediate,
+      freeCount,
+      presetCount,
+      reduce,
+    }),
+    [tracks, selected, bpm, bars, mode, freeform, immediate, freeCount, presetCount, reduce],
+  )
+  const library = useLibrary(session, (state) => {
+    stop()
+    previous(undefined)
+    note('')
+    warn('')
+    setTracks(state?.tracks ?? blank())
+    select(state?.selected ?? 0)
+    tempo(state?.bpm ?? 96)
+    length(state?.bars ?? 2)
+    setMode(state?.mode ?? 'Off')
+    setFreeform(state?.freeform ?? true)
+    setImmediate(state?.immediate ?? false)
+    setFreeCount(state?.freeCount ?? false)
+    setPresetCount(state?.presetCount ?? true)
+    setReduce(state?.reduce ?? false)
+  })
+
   function release() {
     generation.current++
     recognizer.current?.()
@@ -103,6 +138,7 @@ export function useLooper() {
   }
   function stop() {
     release()
+    showDraft(undefined)
     setVoiceActive(false)
     setProgress('')
     show(initial)
@@ -225,6 +261,7 @@ export function useLooper() {
   }
 
   async function runFreeform() {
+    library.dismissWelcome()
     // Keep playback running when punching into a loop midway through a pass.
     if (!filled) stop()
     const id = ++generation.current
@@ -334,8 +371,7 @@ export function useLooper() {
       target = layerIndex(base, selected)
       const armedTracks = base.slice()
       if (target === armedTracks.length) armedTracks.push(empty())
-      setTracks(armedTracks)
-      select(target)
+      showDraft({ tracks: armedTracks, target })
       if (!output.current) {
         const player = await play(routing, monitor(mix(base, false), bpm, bars, mode), true)
         if (!active()) return player.stop()
@@ -372,6 +408,7 @@ export function useLooper() {
       const next = armedTracks.slice()
       next[target] = { ...empty(), take: layerTake(captured, phase, range, original) }
       previous(base)
+      select(target)
       setTracks(next)
       await listen(next, false, true)
     } catch (err) {
@@ -386,6 +423,7 @@ export function useLooper() {
   }
 
   async function record(index = selected) {
+    library.dismissWelcome()
     finishedAt.current = null
     stop()
     note('')
@@ -515,6 +553,7 @@ export function useLooper() {
   function clear(i?: number) {
     previous(tracks)
     const next = i === undefined ? blank() : tracks.map((t, j) => (j === i ? empty() : t))
+    if (!next.some((t) => t.take)) library.detach()
     if (i === undefined) stop()
     setTracks(next)
     if (i !== undefined && playing) void listen(next, reduce, true)
@@ -630,9 +669,10 @@ export function useLooper() {
     }
   }
   return {
+    library,
     bpm,
     bars,
-    tracks,
+    tracks: draft?.tracks ?? tracks,
     mode,
     changeMode,
     countIn,
@@ -640,7 +680,7 @@ export function useLooper() {
     addTrack,
     removeTrack,
     history,
-    selected,
+    selected: draft?.target ?? selected,
     reduce,
     offset,
     device,

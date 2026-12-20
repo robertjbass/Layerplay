@@ -1,0 +1,102 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import fs from 'node:fs'
+const browser = await chromium.launch({
+  channel: 'chrome',
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],
+})
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+page.setDefaultTimeout(6000)
+const btn = (name) => page.getByRole('button', { name, exact: true })
+const tap = (name) => btn(name).click()
+const saved = () => page.getByText('Saved', { exact: true }).waitFor()
+const shot = (name) => page.screenshot({ path: join(tmpdir(), 'layerplay-' + name + '.png') })
+const wav = async () => {
+  const download = page.waitForEvent('download')
+  await tap('Export WAV')
+  return fs.readFileSync(await (await download).path())
+}
+const errors = []
+page.on('pageerror', (err) => errors.push(err.message))
+try {
+  await page.goto(process.env.LOOPER_URL || 'http://127.0.0.1:4173')
+  await tap('Record track 1')
+  await btn('Finish').waitFor()
+  await page.waitForTimeout(1450)
+  await tap('Finish')
+  await saved()
+  await tap('Record new layer')
+  await btn('Finish').waitFor()
+  await page.waitForTimeout(1100)
+  await tap('Finish')
+  await tap('Record new layer')
+  await btn('Finish').waitFor()
+  await tap('Cancel take')
+  assert.equal(await btn('Select track 3').count(), 0)
+  await tap('Mute track 2')
+  await tap('Track 1 options')
+  await tap('Decrease %')
+  await tap('Trim loop')
+  await tap('End earlier')
+  await tap('Apply trim')
+  await saved()
+  const before = await wav()
+  await tap('My Loops')
+  await page
+    .getByRole('button', { name: /^Options for Loop/ })
+    .first()
+    .click()
+  await tap('Rename loop')
+  await page.getByLabel('Loop name').fill('Night riff')
+  await tap('Save name')
+  await tap('Options for Night riff')
+  await tap('Duplicate loop')
+  await btn('Open Night riff copy').waitFor()
+  await shot('library')
+  await tap('Options for Night riff copy')
+  await tap('Delete loop')
+  await tap('Cancel')
+  await tap('Options for Night riff copy')
+  await tap('Delete loop')
+  await tap('Confirm delete')
+  await btn('Open Night riff copy').waitFor({ state: 'hidden' })
+  await tap('Start new')
+  await btn('Record track 1').waitFor()
+  await page.reload()
+  await btn('Resume last loop').waitFor()
+  await shot('resume')
+  await tap('Resume last loop')
+  await saved()
+  await btn('Unmute track 2').waitFor()
+  assert.equal(await btn('Select track 3').count(), 0)
+  await btn('Play loop').waitFor()
+  assert.deepEqual(await wav(), before)
+  await tap('Track 1 options')
+  await page.getByText('90 %', { exact: true }).waitFor()
+  await tap('Trim loop')
+  await tap('Restore full loop')
+  await tap('Apply trim')
+  await saved()
+  assert.ok((await wav()).length > before.length)
+  await tap('My Loops')
+  await tap('Options for Night riff')
+  await tap('Delete loop')
+  await tap('Confirm delete')
+  await page.getByText(/Your first loop will appear/).waitFor()
+  await page.reload()
+  await btn('Record track 1').waitFor()
+  await tap('My Loops')
+  await page.getByText(/Your first loop will appear/).waitFor()
+  assert.deepEqual(errors, [])
+  console.log(
+    'Passed autosave, reload, exact WAV recovery, mute, volume, untrim, rename, independent duplicate, start new and delete.',
+  )
+} catch (e) {
+  console.log(errors, await page.locator('body').innerText())
+  await shot('library-error')
+  throw e
+} finally {
+  await browser.close()
+}

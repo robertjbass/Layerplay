@@ -204,9 +204,9 @@ export async function capture(route: Routing): Promise<Input> {
 }
 
 let sequence = 0
-function write(samples: Float32Array, name: string) {
+async function write(samples: Float32Array, name: string) {
   const file = new File(Paths.cache, name + '.wav')
-  file.write(wav(samples))
+  await file.write(wav(samples))
   return file
 }
 
@@ -227,7 +227,7 @@ export async function play(
     rotated.set(samples.subarray(0, split), samples.length - split)
     samples = rotated
   }
-  const file = write(samples, 'play-' + Date.now() + '-' + sequence++)
+  const file = await write(samples, 'play-' + Date.now() + '-' + sequence++)
   if (bridge && !ios) {
     const router = bridge
     try {
@@ -260,7 +260,7 @@ export async function play(
 
 export async function save(samples: Float32Array) {
   if (!(await isAvailableAsync())) throw new Error('Sharing is unavailable on this device.')
-  const file = write(samples, 'Layerplay-' + Date.now())
+  const file = await write(samples, 'Layerplay-' + Date.now())
   try {
     await shareAsync(file.uri, { mimeType: 'audio/wav', UTI: 'com.microsoft.waveform-audio' })
   } finally {
