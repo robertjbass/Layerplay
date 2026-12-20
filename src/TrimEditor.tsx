@@ -4,7 +4,16 @@ import Svg, { Line, Path } from 'react-native-svg'
 import { ChevronLeft, ChevronRight, Play, Square, Plus, Minus } from 'lucide-react-native'
 import { RATE, type Region, type Take } from './audio'
 
-import { clamp, moveEdge, noteStarts, smoothBar, windowAt, type Edge, type Snap } from './trim'
+import {
+  clamp,
+  firstNoteStart,
+  moveEdge,
+  noteStarts,
+  smoothBar,
+  windowAt,
+  type Edge,
+  type Snap,
+} from './trim'
 type Props = {
   take: Take
   region: Region
@@ -160,6 +169,7 @@ export function TrimEditor({
   visible.current = view
   const dragView = useRef(view)
   const hits = useMemo(() => noteStarts(pcm), [pcm])
+  const firstNote = useMemo(() => (freeform ? firstNoteStart(pcm, bpm) : undefined), [pcm, bpm, freeform])
   const marks = useMemo(() => {
     const stride = size / step > 16 ? Math.ceil(size / step / 16) * 4 : 1
     const grid = []
@@ -493,6 +503,19 @@ export function TrimEditor({
           </View>
         )
       })}
+      {draft.from === 0 && firstNote !== undefined && draft.to - firstNote >= RATE * 0.1 && (
+        <View style={t.row}>
+          {btn('Start at first note', 'Start at first note', () => {
+            stop()
+            setDraft({ from: firstNote, to: draft.to })
+            setView({ from: 0, to: total })
+            setFocus('from')
+          })}
+          <Text style={[t.info, { flex: 1 }]}>
+            Skip {Math.round((firstNote * 1000) / RATE)} ms at the start
+          </Text>
+        </View>
+      )}
       {smooth?.overlap ? (
         <View style={t.row}>
           {btn(

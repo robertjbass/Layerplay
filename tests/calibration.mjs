@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -25,9 +26,11 @@ try {
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (when, ...args) {
       const result = start.call(this, when, ...args)
-      if (instrument && this.buffer.duration > 10) {
-        for (let i = 4; i < 12; i++) {
-          const at = when + i * 0.8 + 0.175
+      const counted = window.recordPhrase && this.buffer.duration === 2.5
+      if (instrument && (counted || this.buffer.duration > 10)) {
+        const beat = counted ? 0.625 : 0.8
+        for (let i = 4; i < (counted ? 6 : 12); i++) {
+          const at = when + i * beat + 0.175
           const osc = this.context.createOscillator()
           osc.frequency.value = 110
           const amp = this.context.createGain()
@@ -64,6 +67,54 @@ try {
   await page.getByText('0 ms', { exact: true }).waitFor()
   await click('Play through Fake Audio Output 1')
   await page.getByText(setting, { exact: true }).waitFor()
+  // Play the first note 175 ms after the count, simulating delayed earbuds.
+  // Confirm a real exported take starts on the note, then restore and repair it.
+  await click('Close')
+  await page.evaluate(() => {
+    window.recordPhrase = true
+  })
+  await click('Record track 1')
+  await btn('Finish').waitFor()
+  await page.waitForTimeout(1175)
+  await click('Finish')
+  await btn('Pause loop').waitFor()
+  await page.evaluate(() => {
+    window.recordPhrase = false
+  })
+  const exportTake = async () => {
+    const download = page.waitForEvent('download')
+    await click('Export WAV')
+    const bytes = fs.readFileSync(await (await download).path())
+    const samples = new Int16Array(bytes.buffer, bytes.byteOffset + 44, (bytes.length - 44) / 2)
+    return { firstMs: samples.findIndex((v) => Math.abs(v) > 300) / 48, frames: samples.length }
+  }
+  const aligned = await exportTake()
+  assert.ok(aligned.firstMs >= 0 && aligned.firstMs < 15, JSON.stringify(aligned))
+  const edit = async () => {
+    await click('Track 1 options')
+    await click('Trim loop')
+  }
+  await edit()
+  await click('Restore full loop')
+  await click('Apply trim')
+  const full = await exportTake()
+  assert.ok(Math.abs(full.firstMs - 175) < 10, JSON.stringify(full))
+  assert.equal(full.frames - aligned.frames, parseInt(setting) * 48)
+  await edit()
+  await click('Start at first note')
+  await click('Preview loop join')
+  await click('Stop preview')
+  await click('Apply trim')
+  const repaired = await exportTake()
+  assert.ok(repaired.firstMs >= 0 && repaired.firstMs < 6, JSON.stringify(repaired))
+  console.log(
+    'First note in ms after calibration, restoration and repair',
+    aligned.firstMs,
+    full.firstMs,
+    repaired.firstMs,
+  )
+  await click('Stop loop')
+  await click('Audio settings')
   await click('Reset offset')
   await page.getByText('0 ms', { exact: true }).waitFor()
   await click('Close')
