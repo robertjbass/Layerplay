@@ -267,3 +267,41 @@ test('a 30.21 second take wraps its last 210 ms under the opening of exactly twe
   assert.equal(smoothBar({ from: 0, to: end + RATE }, 96), undefined)
   assert.throws(() => trimLoop(tracks, { ...smooth, overlap: 10081 }), /Invalid/)
 })
+
+test('bass gives a pitched quarter note with downbeat emphasis only in the guide', async () => {
+  const { bassNotes } = await import('../src/audio.ts')
+  const length = frames(120, 2)
+  const original = new Float32Array(length)
+  const beat = RATE / 2
+  const bass = monitor(original, 120, 2, 'Audio', 'A')
+  assert.ok(original.every((x) => x === 0))
+  assert.equal(bass.length, length)
+  assert.deepEqual(bass.slice(0, beat), bass.slice(4 * beat, 5 * beat))
+  assert.ok(Math.abs(bass[500]) > Math.abs(bass[beat + 500]))
+  for (let i = 0; i < 8; i++) {
+    assert.ok(bass.subarray(i * beat + 4000, i * beat + 10000).some((x) => Math.abs(x) > 0.02))
+    assert.equal(bass[(i + 1) * beat - 1], 0)
+  }
+  for (const note of bassNotes) {
+    const samples = monitor(new Float32Array(), 120, 1, 'Audio', note)
+    const power = (hz) => {
+      let re = 0,
+        im = 0
+      for (let i = 0; i < beat; i++) {
+        const x = (2 * Math.PI * i * hz) / RATE
+        re += samples[i] * Math.cos(x)
+        im += samples[i] * Math.sin(x)
+      }
+      return re * re + im * im
+    }
+    const target =
+      440 * 2 ** (([36, 37, 38, 39, 28, 29, 30, 31, 32, 33, 34, 35][bassNotes.indexOf(note)] - 69) / 12)
+    assert.ok(power(target) > power(target - 5) * 4)
+    assert.ok(power(target) > power(target + 5) * 4)
+  }
+  const counted = guide(120, 2, original, false, 'Audio', true, 'A')
+  assert.deepEqual(counted.samples.slice(0, beat), bass.slice(0, beat))
+  assert.deepEqual(counted.samples.slice(counted.start, counted.start + length), bass)
+  assert.deepEqual(monitor(original, 120, 2, 'Visual', 'A'), original)
+  assert.deepEqual(monitor(original, 120, 2, 'Off', 'A'), original)
+})

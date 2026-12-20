@@ -43,8 +43,9 @@ import {
 } from 'lucide-react-native'
 import { canChooseOutput, canChooseInput, RoutePicker } from './src/device'
 import { TrimEditor } from './src/TrimEditor'
+import { maxBpm, minBpm, tapTempo } from './src/tempo'
 import { system, useLooper } from './src/useLooper'
-import { type Input, type Track } from './src/audio'
+import { bassNotes, type Input, type Track } from './src/audio'
 
 const accent = '#ff7147',
   ink = '#111214',
@@ -148,11 +149,11 @@ function DialCount({
   }, [])
   const index = Math.floor(position) % 4
   const elapsed = ((position % 1) * 60000) / bpm
-  const duration = Math.min(335, (0.82 * 60000) / bpm)
+  const duration = (0.91 * 60000) / bpm
   if (!reduced && elapsed >= duration) return null
   const downbeat = index === 0
-  const opacity = reduced ? 1 : Math.min(1, (duration - elapsed) / (duration * 0.57))
-  const diameter = size * 0.112
+  const opacity = reduced ? 1 : Math.min(1, (duration - elapsed) / (duration * 0.32))
+  const diameter = size * 0.148
   const radius = size * 0.361
   const origin = (size - diameter) / 2
   return (
@@ -201,7 +202,7 @@ function DialCount({
           style={{
             fontFamily: bold,
             color: downbeat || reduced ? ink : color,
-            fontSize: size * 0.084,
+            fontSize: size * 0.118,
             lineHeight: diameter,
             textAlign: 'center',
             includeFontPadding: false,
@@ -461,6 +462,7 @@ function Step({
   step,
   unit,
   disabled,
+  children,
 }: {
   value: number
   action(n: number): void
@@ -469,6 +471,7 @@ function Step({
   step: number
   unit: string
   disabled?: boolean
+  children?: React.ReactNode
 }) {
   return (
     <View style={[s.row, { gap: 4 }]}>
@@ -480,9 +483,11 @@ function Step({
       >
         <Minus color={white} size={17} />
       </Btn>
-      <Text style={s.main}>
-        {value} <Text style={s.caption}>{unit}</Text>
-      </Text>
+      {children ?? (
+        <Text style={s.main}>
+          {value} <Text style={s.caption}>{unit}</Text>
+        </Text>
+      )}
       <Btn
         style={s.hit}
         disabled={disabled || value >= max}
@@ -632,6 +637,30 @@ function AudioSetup({ l }: { l: Looper }) {
 function LoopSetup({ l }: { l: Looper }) {
   const { width } = useWindowDimensions()
   const locked = l.filled || l.busy || l.playing
+  const tempoLocked = locked && !l.previewingTempo
+  const [draft, setDraft] = useState<string>()
+  const taps = useRef<number[]>([])
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [tapCount, setTapCount] = useState(0)
+  const bass = useRef<(typeof bassNotes)[number]>(l.sound === 'Click' ? 'A' : l.sound)
+  const resetTap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  React.useEffect(() => () => clearTimeout(resetTap.current), [])
+  function setTempo(value: number) {
+    input.current?.blur()
+    setDraft(undefined)
+    taps.current = []
+    setTapCount(0)
+    l.changeTempo(value)
+  }
+  function tap() {
+    input.current?.blur()
+    const result = tapTempo(taps.current, performance.now())
+    taps.current = result.taps
+    if (result.bpm !== undefined) l.changeTempo(result.bpm)
+    setTapCount(result.taps.length)
+    clearTimeout(resetTap.current)
+    resetTap.current = setTimeout(() => setTapCount(0), 1200)
+  }
   return (
     <>
       <View style={[s.row, { backgroundColor: '#1c1d20', padding: 4, borderRadius: 13 }]}>
@@ -657,29 +686,92 @@ function LoopSetup({ l }: { l: Looper }) {
           <Text style={[s.body, { marginLeft: 10 }]}>Tempo</Text>
           <Step
             value={l.bpm}
-            min={60}
-            max={180}
+            min={minBpm}
+            max={maxBpm}
             step={1}
             unit="BPM"
-            action={l.changeTempo}
-            disabled={locked && !l.previewingTempo}
-          />
-        </View>
-        {!l.filled && !l.playing && (
-          <Btn
-            label={l.previewingTempo ? 'Stop tempo preview' : 'Preview tempo'}
-            action={l.previewingTempo ? l.stop : l.previewTempo}
-            style={[s.row, { gap: 8, minHeight: 44, borderRadius: 11, backgroundColor: '#303135' }]}
+            action={setTempo}
+            disabled={tempoLocked}
           >
-            {l.previewingTempo ? (
-              <Square size={14} color={accent} fill={accent} />
-            ) : (
-              <Play size={15} color={accent} fill={accent} />
-            )}
-            <Text style={[s.main, { fontSize: 14 }]}>
-              {l.previewingTempo ? 'Stop preview' : 'Preview tempo'}
-            </Text>
-          </Btn>
+            <View style={[s.row, { gap: 4 }]}>
+              <TextInput
+                ref={input}
+                accessibilityLabel="Tempo in BPM"
+                keyboardType="number-pad"
+                inputMode="numeric"
+                returnKeyType="done"
+                editable={!tempoLocked}
+                selectTextOnFocus
+                maxLength={3}
+                value={draft ?? String(l.bpm)}
+                onChangeText={(text) => {
+                  const digits = text.replace(/\D/g, '')
+                  setDraft(digits)
+                  const value = Number(digits)
+                  if (value >= minBpm && value <= maxBpm) l.changeTempo(value)
+                }}
+                onFocus={() => {
+                  taps.current = []
+                  setTapCount(0)
+                }}
+                onBlur={() => setDraft(undefined)}
+                onSubmitEditing={() => {
+                  input.current?.blur()
+                  setDraft(undefined)
+                }}
+                style={[
+                  s.main,
+                  {
+                    height: 44,
+                    width: 52,
+                    padding: 0,
+                    textAlign: 'center',
+                    backgroundColor: tempoLocked ? 'transparent' : '#303135',
+                    borderRadius: 10,
+                  },
+                ]}
+              />
+              <Text style={s.caption}>BPM</Text>
+            </View>
+          </Step>
+        </View>
+        {draft !== undefined && (Number(draft) < minBpm || Number(draft) > maxBpm) && (
+          <Text style={[s.caption, { textAlign: 'center' }]}>
+            Enter {minBpm}–{maxBpm} BPM
+          </Text>
+        )}
+        {!l.filled && !l.playing && (
+          <View style={[s.row, { gap: 6 }]}>
+            <Btn
+              label="Tap tempo"
+              action={tap}
+              style={{
+                flex: 1,
+                minHeight: 46,
+                borderRadius: 11,
+                backgroundColor: tapCount ? '#452b23' : '#303135',
+              }}
+            >
+              <Text style={[s.main, { fontSize: 14, color: accent }]}>
+                {tapCount === 1 ? 'Tap again' : 'Tap tempo'}
+              </Text>
+            </Btn>
+            <Btn
+              label={l.previewingTempo ? 'Stop tempo preview' : 'Preview tempo'}
+              action={l.previewingTempo ? l.stop : l.previewTempo}
+              style={[
+                s.row,
+                { flex: 1, gap: 6, minHeight: 46, borderRadius: 11, backgroundColor: '#303135' },
+              ]}
+            >
+              {l.previewingTempo ? (
+                <Square size={14} color={accent} fill={accent} />
+              ) : (
+                <Play size={15} color={accent} fill={accent} />
+              )}
+              <Text style={[s.main, { fontSize: 14 }]}>{l.previewingTempo ? 'Stop' : 'Preview'}</Text>
+            </Btn>
+          </View>
         )}
         {!l.freeform && (
           <View style={[s.row, { gap: 6, justifyContent: 'center' }]}>
@@ -727,6 +819,60 @@ function LoopSetup({ l }: { l: Looper }) {
           ))}
         </View>
       </View>
+      {l.mode === 'Audio' && (
+        <View style={{ gap: 6 }}>
+          <View style={s.between}>
+            <Text style={s.body}>Beat sound</Text>
+            <View style={[s.row, { gap: 4 }]}>
+              {(['Click', 'Bass'] as const).map((label) => {
+                const active = (l.sound === 'Click') === (label === 'Click')
+                return (
+                  <Btn
+                    key={label}
+                    label={'Beat sound ' + label}
+                    disabled={l.busy}
+                    action={() => l.changeSound(label === 'Click' ? 'Click' : bass.current)}
+                    style={{
+                      minWidth: 62,
+                      minHeight: 44,
+                      borderRadius: 10,
+                      backgroundColor: active ? '#383a3f' : 'transparent',
+                    }}
+                  >
+                    <Text style={[s.body, { color: active ? white : dim }]}>{label}</Text>
+                  </Btn>
+                )
+              })}
+            </View>
+          </View>
+          {l.sound !== 'Click' &&
+            [0, 6].map((first) => (
+              <View key={first} style={[s.row, { gap: 4 }]}>
+                {bassNotes.slice(first, first + 6).map((note) => (
+                  <Btn
+                    key={note}
+                    label={'Bass note ' + note}
+                    disabled={l.busy}
+                    action={() => {
+                      bass.current = note
+                      l.changeSound(note)
+                    }}
+                    style={{
+                      flex: 1,
+                      minHeight: 44,
+                      borderRadius: 10,
+                      backgroundColor: l.sound === note ? accent : '#28292d',
+                    }}
+                  >
+                    <Text style={[s.main, { fontSize: 14, color: l.sound === note ? ink : white }]}>
+                      {note}
+                    </Text>
+                  </Btn>
+                ))}
+              </View>
+            ))}
+        </View>
+      )}
       <View style={s.between}>
         <Btn
           label={l.countIn ? 'Disable count-in' : 'Enable count-in'}

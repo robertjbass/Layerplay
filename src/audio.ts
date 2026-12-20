@@ -132,19 +132,53 @@ export function beatSpan(length: number, bpm: number, bars: number) {
 }
 
 export type Metronome = 'Off' | 'Visual' | 'Audio'
+export const bassNotes = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'] as const
+export type BeatSound = 'Click' | (typeof bassNotes)[number]
+
+// Use the bass register from E1 through D♯2. Upper harmonics help the note
+// carry on small speakers. The short attack and release avoid sharp edges.
+function bassPulse(note: Exclude<BeatSound, 'Click'>, bpm: number) {
+  const semitones = ((bassNotes.indexOf(note) + 8) % 12) - 5
+  const hz = 55 * 2 ** (semitones / 12)
+  const length = Math.round(((RATE * 60) / bpm) * 0.86)
+  const samples = new Float32Array(length)
+  for (let i = 0; i < length; i++) {
+    const phase = (2 * Math.PI * hz * i) / RATE
+    const attack = Math.min(1, i / (0.005 * RATE))
+    const release = Math.min(1, (length - 1 - i) / (0.04 * RATE))
+    const envelope = attack * release * Math.exp((-2.6 * i) / length)
+    samples[i] =
+      envelope *
+      (0.22 * Math.sin(phase) +
+        0.11 * Math.sin(2 * phase) +
+        0.065 * Math.sin(3 * phase) +
+        0.035 * Math.sin(4 * phase))
+  }
+  return samples
+}
 
 // Only the monitor mix gets clicks. Compute every beat from the full cycle
 // so non-integer frames per beat never accumulate drift.
-export function monitor(backing: Float32Array, bpm: number, bars: number, mode: Metronome) {
+export function monitor(
+  backing: Float32Array,
+  bpm: number,
+  bars: number,
+  mode: Metronome,
+  sound: BeatSound = 'Click',
+) {
   const output = backing.length ? backing.slice() : new Float32Array(frames(bpm, bars))
   if (mode !== 'Audio') return output
   const beats = beatSpan(output.length, bpm, bars)
+  const bass = sound === 'Click' ? undefined : bassPulse(sound, bpm)
   for (let beat = 0; beat < beats; beat++) {
     const offset = Math.round((beat * output.length) / beats)
     const pitch = beat % 4 === 0 ? 1320 : 880
-    for (let i = 0; i < 2400 && offset + i < output.length; i++) {
-      const click = 0.26 * Math.sin((2 * Math.PI * pitch * i) / RATE) * Math.exp(-i / 420)
-      output[offset + i] = Math.max(-1, Math.min(1, output[offset + i] + click))
+    const length = Math.min(bass?.length ?? 2400, output.length - offset)
+    for (let i = 0; i < length; i++) {
+      const pulse = bass
+        ? bass[i] * (beat % 4 === 0 ? 1 : 0.82) * Math.min(1, (length - 1 - i) / 128)
+        : 0.26 * Math.sin((2 * Math.PI * pitch * i) / RATE) * Math.exp(-i / 420)
+      output[offset + i] = Math.max(-1, Math.min(1, output[offset + i] + pulse))
     }
   }
   return output
@@ -157,6 +191,7 @@ export function guide(
   reduce: boolean,
   mode: Metronome = 'Off',
   countIn = true,
+  sound: BeatSound = 'Click',
 ) {
   const count = countIn ? frames(bpm, 1) : 0
   const length = backing.length || frames(bpm, bars)
@@ -164,10 +199,14 @@ export function guide(
   const countStart = learn ? length : 0
   const start = countStart + count
   const samples = new Float32Array(start + length + RATE)
-  const backingPass = monitor(backing, bpm, bars, mode)
+  const backingPass = monitor(backing, bpm, bars, mode, sound)
   // Listen first so beat four of the count-in always leads into the take.
   if (learn) samples.set(backingPass)
-  if (count) samples.set(monitor(new Float32Array(), bpm, 1, 'Audio'), countStart)
+  if (count)
+    samples.set(
+      monitor(new Float32Array(), bpm, 1, 'Audio', mode === 'Audio' ? sound : 'Click'),
+      countStart,
+    )
   samples.set(backingPass, start)
   return { samples, start, countStart, count, length, learn, beats: beatSpan(length, bpm, bars) }
 }

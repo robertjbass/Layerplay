@@ -1,5 +1,7 @@
 import {
   RATE,
+  bassNotes,
+  type BeatSound,
   loopRegion,
   sourceLength,
   trimLoop,
@@ -19,6 +21,7 @@ export type Session = {
   bpm: number
   bars: number
   mode: Metronome
+  sound?: BeatSound
   freeform: boolean
   immediate: boolean
   freeCount: boolean
@@ -78,6 +81,7 @@ function validate(m: Manifest, file: string) {
     m.bpm > 180 ||
     ![1, 2, 4].includes(m.bars) ||
     !['Audio', 'Visual', 'Off'].includes(m.mode) ||
+    (m.sound !== undefined && m.sound !== 'Click' && !bassNotes.includes(m.sound)) ||
     ![m.freeform, m.immediate, m.freeCount, m.presetCount, m.reduce].every((b) => typeof b === 'boolean') ||
     !Array.isArray(m.tracks) ||
     !m.tracks.some((t) => t.raw) ||
@@ -155,6 +159,7 @@ export class SessionStore {
       bpm,
       bars,
       mode,
+      ...(m.sound && { sound: m.sound }),
       freeform,
       immediate,
       freeCount,

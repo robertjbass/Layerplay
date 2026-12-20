@@ -18,6 +18,7 @@ import {
   guideClock,
   monitor,
   type Metronome,
+  type BeatSound,
   mix,
   RATE,
   type Device,
@@ -49,6 +50,7 @@ export function useLooper() {
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
   const [mode, setMode] = useState<Metronome>(defaultMetronome)
+  const [sound, setSound] = useState<BeatSound>('Click')
   const [freeCount, setFreeCount] = useState(true)
   const [presetCount, setPresetCount] = useState(true)
   const countIn = freeform ? freeCount : presetCount
@@ -108,13 +110,14 @@ export function useLooper() {
       bpm,
       bars,
       mode,
+      sound,
       freeform,
       immediate,
       freeCount,
       presetCount,
       reduce,
     }),
-    [tracks, selected, bpm, bars, mode, freeform, immediate, freeCount, presetCount, reduce],
+    [tracks, selected, bpm, bars, mode, sound, freeform, immediate, freeCount, presetCount, reduce],
   )
   const library = useLibrary(session, (state) => {
     stop()
@@ -126,6 +129,7 @@ export function useLooper() {
     tempo(state?.bpm ?? 96)
     length(state?.bars ?? 2)
     setMode(state?.mode ?? defaultMetronome)
+    setSound(state?.sound ?? 'Click')
     setFreeform(state?.freeform ?? true)
     setImmediate(state?.immediate ?? false)
     setFreeCount(state?.freeCount ?? true)
@@ -149,13 +153,20 @@ export function useLooper() {
     setProgress('')
     show(initial)
   }
+  const mounted = useRef(false)
   useEffect(() => {
+    mounted.current = true
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') stop()
     })
     return () => {
       sub.remove()
-      release()
+      mounted.current = false
+      // Fast Refresh replays effects on the same instance. Don't tear down
+      // an active capture if that instance immediately attaches again.
+      queueMicrotask(() => {
+        if (!mounted.current) release()
+      })
     }
   }, [])
 
@@ -216,6 +227,7 @@ export function useLooper() {
     preserve = false,
     metronome = mode,
     startAt = 0,
+    beatSound = sound,
   ) {
     const range = loopRegion(next, fullLength)
     const rehearsal = !next.some((t) => t.take)
@@ -230,7 +242,9 @@ export function useLooper() {
     try {
       const player = await play(
         routing,
-        rehearsal ? monitor(new Float32Array(), bpm, rehearsalBars, metronome) : mix(next, reduction),
+        rehearsal
+          ? monitor(new Float32Array(), bpm, rehearsalBars, metronome, beatSound)
+          : mix(next, reduction),
         true,
         position,
       )
@@ -314,7 +328,7 @@ export function useLooper() {
       if (clicks) {
         const player = await play(
           routing,
-          monitor(new Float32Array(), bpm, 1, 'Audio'),
+          monitor(new Float32Array(), bpm, 1, 'Audio', mode === 'Audio' ? sound : 'Click'),
           !filled && mode === 'Audio',
         )
         if (!active()) return player.stop()
@@ -418,7 +432,7 @@ export function useLooper() {
       // Punching into clean playback needs the recording guide at the same
       // loop phase. Visual and Off can reuse the player.
       if (!output.current || mode === 'Audio') {
-        const samples = monitor(mix(base, false), bpm, bars, mode)
+        const samples = monitor(mix(base, false), bpm, bars, mode, sound)
         const position =
           paused && !countedLayer ? clock.fraction * duration : (output.current?.time() ?? 0) % duration
         output.current?.stop()
@@ -487,7 +501,7 @@ export function useLooper() {
       if (!active()) return mic.close()
       input.current = mic
       label(mic.name)
-      const plan = guide(bpm, bars, mix(tracks, reduce), reduce, mode, countIn)
+      const plan = guide(bpm, bars, mix(tracks, reduce), reduce, mode, countIn, sound)
       const player = await play(routing, plan.samples, false)
       if (!active()) return player.stop()
       output.current = player
@@ -574,6 +588,11 @@ export function useLooper() {
     if (busy || mode === next) return
     setMode(next)
     if (playing && !filled) void listen(tracks, reduce, true, next)
+  }
+  function changeSound(next: BeatSound) {
+    if (busy || sound === next) return
+    setSound(next)
+    if (playing && !filled) void listen(tracks, reduce, true, mode, 0, next)
   }
   function addTrack() {
     if (busy) return
@@ -721,7 +740,7 @@ export function useLooper() {
     const id = generation.current
     show({ ...initial, phase: 'Tempo preview' })
     try {
-      const clicks = monitor(new Float32Array(), value, 1, 'Audio')
+      const clicks = monitor(new Float32Array(), value, 1, 'Audio', mode === 'Audio' ? sound : 'Click')
       const player = await play(routing, clicks, false)
       if (generation.current !== id) return player.stop()
       output.current = player
@@ -759,6 +778,8 @@ export function useLooper() {
     tracks: draft?.tracks ?? tracks,
     mode,
     changeMode,
+    sound,
+    changeSound,
     guiding,
     input,
     pause,

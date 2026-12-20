@@ -33,10 +33,23 @@ try {
   await tap('Loop setup')
   await btn('Disable count-in').waitFor()
   await shot('tempo')
+  const bpm = page.getByLabel('Tempo in BPM', { exact: true })
+  await bpm.fill('144')
+  await bpm.press('Enter')
+  assert.equal(await bpm.inputValue(), '144')
+  await bpm.fill('999')
+  await bpm.press('Enter')
+  assert.equal(await bpm.inputValue(), '144')
+  await tap('Tap tempo')
+  await page.waitForTimeout(740)
+  await tap('Tap tempo')
+  assert.ok(Number(await bpm.inputValue()) < 100)
+  await bpm.fill('96')
+  await bpm.press('Enter')
   await tap('Preview tempo')
   await btn('Stop tempo preview').waitFor()
   await tap('Increase BPM')
-  await page.getByText('97 BPM', { exact: true }).last().waitFor()
+  assert.equal(await bpm.inputValue(), '97')
   await btn('Preview tempo').waitFor()
   await tap('Decrease BPM')
   assert.equal(await page.evaluate(() => window.opens), 0)
@@ -65,11 +78,15 @@ try {
       return el && el.innerText === String(n) && Number(getComputedStyle(el).opacity) > 0.8
     }, n)
     const pos = await count.boundingBox()
+    assert.ok(pos.width > 34)
     const x = pos.x + pos.width / 2 - rect.x - rect.width / 2,
       y = pos.y + pos.height / 2 - rect.y - rect.height / 2
     points.push([Math.round(x), Math.round(y)])
     if (n === 2) await shot('beat')
-    await count.waitFor({ state: 'hidden' })
+    await page.waitForFunction(
+      (n) => document.querySelector('[data-testid=dial-count]')?.innerText !== String(n),
+      n,
+    )
   }
   assert.ok(points[0][1] < -70 && points[1][0] > 70 && points[2][1] > 70 && points[3][0] < -70)
   await tap('Finish')
@@ -94,12 +111,19 @@ try {
       return label && label.innerText === String(n)
     }, n)
     if (n === 1) await shot('four-bars')
-    await pulse.waitFor({ state: 'hidden' })
+    await page.waitForFunction(
+      (n) => document.querySelector('[data-testid=dial-count]')?.innerText !== String(n),
+      n,
+    )
   }
   await tap('Stop loop')
   await tap('Loop setup')
   await tap('2 bars')
   await tap('Metronome Audio')
+  await tap('Beat sound Bass')
+  await tap('Bass note C♯')
+  await tap('Bass note A')
+  await shot('bass')
   assert.equal(await btn('Enable playback click').count(), 0)
   await tap('Disable count-in')
   await tap('Close')
