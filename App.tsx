@@ -24,6 +24,7 @@ import {
   Download,
   Ellipsis,
   Mic,
+  Metronome,
   Minus,
   Play,
   Plus,
@@ -106,7 +107,7 @@ const Dial = memo(function Dial({ beats }: { beats: number }) {
 
 function Turntable({ l, size, record }: { l: Looper; size: number; record(): void }) {
   const { phase, fraction, beat } = l.clock
-  const color = colors[l.selected]
+  const color = colors[l.selected % colors.length]
   const label = l.busy ? 'Cancel' : l.tracks[l.selected].take ? 'Retake' : 'Record'
   return (
     <View
@@ -159,7 +160,7 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
         >
           {l.busy ? (
             <Text style={{ fontFamily: bold, color: ink, fontSize: size * 0.12, lineHeight: size * 0.135 }}>
-              {phase === 'Count in' ? 5 - beat : beat ? ((beat - 1) % 4) + 1 : '···'}
+              {phase === 'Count in' ? beat : phase === 'Recording' ? '●' : '···'}
             </Text>
           ) : (
             <View
@@ -179,7 +180,7 @@ function Turntable({ l, size, record }: { l: Looper; size: number; record(): voi
       <Btn
         label={l.playing ? 'Stop loop' : 'Play loop'}
         style={s.side}
-        disabled={!l.filled || l.busy}
+        disabled={(!l.filled && l.mode === 'Off') || l.busy}
         action={() => (l.playing ? l.stop() : l.listen())}
       >
         {l.playing ? (
@@ -284,20 +285,20 @@ function Studio() {
   const small = height < 760 && !desktop
   const [panel, open] = useState<'settings' | 'track' | 'clear' | 'retake' | null>(null)
   const current = l.tracks[l.selected]
-  const color = colors[l.selected]
+  const color = colors[l.selected % colors.length]
   const status = l.clock.phase
-  const locked = l.filled || l.busy
+  const locked = l.filled || l.busy || l.playing
   const hint =
     status === 'Listening'
       ? 'Stay quiet for one pass'
       : status === 'Count in'
-        ? l.reduce && l.tracks.some((t) => t.take && !t.muted)
-          ? 'Listen first, then play'
-          : 'Play after four clicks'
+        ? 'Count in'
         : status === 'Recording'
           ? 'Play now'
           : status === 'Playing'
-            ? 'Looping'
+            ? l.filled
+              ? 'Looping'
+              : 'Metronome'
             : status === 'Ready'
               ? 'Ready'
               : status
@@ -376,7 +377,7 @@ function Studio() {
           </View>
           <View style={{ flexGrow: 1, justifyContent: 'center', paddingVertical: desktop ? 28 : 4 }}>
             <View style={desktop && [s.row, { gap: width > 1000 ? 58 : 24 }]}>
-              <View style={[desktop && { flex: 1 }, { gap: desktop ? 30 : small ? 8 : 15 }]}>
+              <View style={[desktop && { flex: 1 }, { gap: desktop ? 18 : small ? 8 : 12 }]}>
                 <View style={[s.between, s.settings]}>
                   <Step
                     value={l.bpm}
@@ -408,6 +409,80 @@ function Studio() {
                     <Text style={[s.caption, { marginHorizontal: 6 }]}>bars</Text>
                   </View>
                 </View>
+                <View style={s.between}>
+                  <View style={[s.row, { gap: 6 }]}>
+                    <Metronome color={dim} size={17} />
+                    <Text style={s.body}>Metronome</Text>
+                  </View>
+                  <View style={[s.row, { gap: 2 }]}>
+                    {(['Off', 'Visual', 'Audio'] as const).map((mode) => (
+                      <Btn
+                        key={mode}
+                        label={'Metronome ' + mode}
+                        disabled={l.busy}
+                        action={() => l.changeMode(mode)}
+                        style={{
+                          minHeight: 38,
+                          paddingHorizontal: width < 360 ? 7 : 12,
+                          borderRadius: 10,
+                          backgroundColor: l.mode === mode ? '#383a3f' : 'transparent',
+                        }}
+                      >
+                        <Text style={[s.caption, { color: l.mode === mode ? white : dim }]}>{mode}</Text>
+                      </Btn>
+                    ))}
+                  </View>
+                </View>
+                <View style={s.between}>
+                  <Btn
+                    label={l.countIn ? 'Disable count-in' : 'Enable count-in'}
+                    disabled={l.busy}
+                    action={() => l.setCountIn(!l.countIn)}
+                    style={[s.row, { gap: 8, minHeight: 38 }]}
+                  >
+                    <View
+                      style={[
+                        s.center,
+                        {
+                          width: 19,
+                          height: 19,
+                          borderRadius: 6,
+                          borderWidth: 1,
+                          borderColor: l.countIn ? accent : dim,
+                          backgroundColor: l.countIn ? accent : 'transparent',
+                        },
+                      ]}
+                    >
+                      {l.countIn && <Check size={15} color={ink} strokeWidth={3} />}
+                    </View>
+                    <Text style={s.body}>Count in</Text>
+                  </Btn>
+                  <View style={[s.row, { gap: 6 }]}>
+                    {[1, 2, 3, 4].map((n) => {
+                      const lit =
+                        (status === 'Count in' || l.mode === 'Visual') &&
+                        l.clock.beat > 0 &&
+                        ((l.clock.beat - 1) % 4) + 1 === n
+                      return (
+                        <View
+                          key={n}
+                          style={[
+                            s.center,
+                            {
+                              width: 30,
+                              height: 30,
+                              borderRadius: 15,
+                              backgroundColor: lit ? color : '#212226',
+                              opacity: l.countIn || l.mode === 'Visual' ? 1 : 0.4,
+                            },
+                          ]}
+                        >
+                          <Text style={[s.caption, { color: lit ? ink : dim, fontFamily: bold }]}>{n}</Text>
+                        </View>
+                      )
+                    })}
+                  </View>
+                </View>
                 <Turntable l={l} size={size} record={record} />
                 <View style={[s.row, { justifyContent: 'center', gap: 8 }]}>
                   <View style={{ backgroundColor: color, width: 7, height: 7, borderRadius: 4 }} />
@@ -426,7 +501,7 @@ function Studio() {
                   <Text style={s.eyebrow}>TRACKS</Text>
                   <Btn
                     label="Clear all tracks"
-                    disabled={!l.filled || l.busy}
+                    disabled={(!l.filled && l.tracks.length === 1) || l.busy}
                     action={() => open('clear')}
                     style={[s.row, { height: 36, gap: 6 }]}
                   >
@@ -436,7 +511,7 @@ function Studio() {
                 </View>
                 {l.tracks.map((track, i) => {
                   const active = l.selected === i,
-                    c = colors[i],
+                    c = colors[i % colors.length],
                     has = !!track.take
                   return (
                     <View
@@ -461,7 +536,7 @@ function Studio() {
                         ]}
                       >
                         <Text style={{ fontSize: 21, fontFamily: bold, color: c, letterSpacing: -0.9 }}>
-                          0{i + 1}
+                          {String(i + 1).padStart(2, '0')}
                         </Text>
                         <View style={{ flex: 1, opacity: track.muted ? 0.3 : 1 }}>
                           <Wave track={track} color={c} reduce={l.reduce} />
@@ -506,9 +581,9 @@ function Studio() {
                         </>
                       ) : (
                         <Btn
-                          label={'Add track ' + (i + 1)}
+                          label={'Arm track ' + (i + 1)}
                           disabled={l.busy}
-                          action={() => l.record(i)}
+                          action={() => l.select(i)}
                           style={[s.row, { gap: 6, width: 75, height: 42 }]}
                         >
                           {active ? (
@@ -517,13 +592,42 @@ function Studio() {
                             <Plus color={dim} size={15} />
                           )}
                           <Text style={[s.caption, { color: active ? c : dim }]}>
-                            {active ? (l.busy ? 'Active' : 'Armed') : 'Add'}
+                            {active ? (l.busy ? 'Active' : 'Armed') : 'Arm'}
                           </Text>
+                        </Btn>
+                      )}
+                      {!has && l.tracks.length > 1 && (
+                        <Btn
+                          label={'Remove track ' + (i + 1)}
+                          style={s.hit}
+                          disabled={l.busy}
+                          action={() => l.removeTrack(i)}
+                        >
+                          <X size={16} color={dim} />
                         </Btn>
                       )}
                     </View>
                   )
                 })}
+                <Btn
+                  label="Add track"
+                  action={l.addTrack}
+                  disabled={l.busy}
+                  style={[
+                    s.row,
+                    {
+                      gap: 7,
+                      borderRadius: 15,
+                      height: 52,
+                      borderWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: '#505157',
+                    },
+                  ]}
+                >
+                  <Plus color={white} size={17} />
+                  <Text style={[s.body, { color: white }]}>Add track</Text>
+                </Btn>
                 <Btn
                   label={l.reduce ? 'Disable bleed reduction' : 'Enable bleed reduction'}
                   disabled={l.busy}
@@ -589,7 +693,7 @@ function Studio() {
                     ? 'Clear all tracks?'
                     : panel === 'retake'
                       ? 'Replace track ' + (l.selected + 1) + '?'
-                      : 'Track 0' + (l.selected + 1)}
+                      : 'Track ' + String(l.selected + 1).padStart(2, '0')}
               </Text>
               <Btn label="Close" style={s.hit} action={dismiss}>
                 <X color={dim} size={22} />
@@ -627,9 +731,9 @@ function Studio() {
                     Increase if new takes sound late. Changes apply to future recordings.
                   </Text>
                   <Text style={s.body}>
-                    Choose tempo and length before recording. Play after four clicks. With bleed reduction
-                    on, stay quiet for one extra pass on layered takes. Keep the phone still and volume
-                    steady.
+                    Visual mode lights the beats silently. Audio mode plays a click. Count-in adds four
+                    beats before recording, even with the metronome off. With bleed reduction, stay quiet
+                    for the listening pass before the count-in.
                   </Text>
                   <Text style={s.body}>Tracks live in memory. Export your mix before leaving.</Text>
                 </>
@@ -677,7 +781,7 @@ function Studio() {
                     }}
                   >
                     <Text style={[s.main, { color: ink }]}>
-                      {panel === 'clear' ? 'Clear tracks' : 'Start count-in'}
+                      {panel === 'clear' ? 'Clear tracks' : l.countIn ? 'Start count-in' : 'Record'}
                     </Text>
                   </Btn>
                 </>

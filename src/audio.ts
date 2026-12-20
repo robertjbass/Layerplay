@@ -24,23 +24,57 @@ export function mix(tracks: Track[], reduce: boolean) {
   return output
 }
 
-// Put count-in and backing on one audio timeline, independent of UI timers.
-export function guide(bpm: number, bars: number, backing: Float32Array, reduce: boolean) {
-  const count = frames(bpm, 1)
-  const length = frames(bpm, bars)
-  const learn = reduce && backing.some((x) => x !== 0)
-  const start = count + (learn ? length : 0)
-  const samples = new Float32Array(start + length + RATE)
-  for (let beat = 0; beat < 4; beat++) {
-    const offset = Math.round((beat * count) / 4)
+export type Metronome = 'Off' | 'Visual' | 'Audio'
+
+// Only the monitor mix gets clicks. Compute every beat from the full cycle
+// so non-integer frames per beat never accumulate drift.
+export function monitor(backing: Float32Array, bpm: number, bars: number, mode: Metronome) {
+  const output = backing.length ? backing.slice() : new Float32Array(frames(bpm, bars))
+  if (mode !== 'Audio') return output
+  for (let beat = 0; beat < bars * 4; beat++) {
+    const offset = Math.round((beat * output.length) / (bars * 4))
+    const pitch = beat % 4 === 0 ? 1320 : 880
     for (let i = 0; i < 2400; i++) {
-      samples[offset + i] =
-        0.26 * Math.sin((2 * Math.PI * (beat ? 880 : 1320) * i) / RATE) * Math.exp(-i / 420)
+      const click = 0.26 * Math.sin((2 * Math.PI * pitch * i) / RATE) * Math.exp(-i / 420)
+      output[offset + i] = Math.max(-1, Math.min(1, output[offset + i] + click))
     }
   }
-  if (learn) samples.set(backing, count)
-  samples.set(backing, start)
-  return { samples, start, count, length, learn }
+  return output
+}
+
+export function guide(
+  bpm: number,
+  bars: number,
+  backing: Float32Array,
+  reduce: boolean,
+  mode: Metronome = 'Off',
+  countIn = true,
+) {
+  const count = countIn ? frames(bpm, 1) : 0
+  const length = frames(bpm, bars)
+  const learn = reduce && backing.some((x) => x !== 0)
+  const countStart = learn ? length : 0
+  const start = countStart + count
+  const samples = new Float32Array(start + length + RATE)
+  const backingPass = monitor(backing, bpm, bars, mode)
+  // Listen first so beat four of the count-in always leads into the take.
+  if (learn) samples.set(backingPass)
+  if (count && mode !== 'Visual') samples.set(monitor(new Float32Array(), bpm, 1, 'Audio'), countStart)
+  samples.set(backingPass, start)
+  return { samples, start, countStart, count, length, learn }
+}
+
+export function guideClock(plan: ReturnType<typeof guide>, frame: number, bars: number) {
+  const learning = frame < plan.countStart
+  const counting = !learning && frame < plan.start
+  const origin = learning ? 0 : counting ? plan.countStart : plan.start
+  const fraction = Math.min(1, (frame - origin) / (counting ? plan.count : plan.length))
+  const beats = counting ? 4 : bars * 4
+  return {
+    phase: learning ? 'Listening' : counting ? 'Count in' : 'Recording',
+    fraction,
+    beat: Math.min(beats, 1 + Math.floor(fraction * beats)),
+  }
 }
 
 // Repeated speaker bleed should be coherent between two consecutive passes.
@@ -75,13 +109,21 @@ export function subtract(raw: Float32Array, ref: Float32Array) {
 }
 
 export function cut(data: Float32Array, plan: ReturnType<typeof guide>, lead: number): Take {
-  const start = Math.round(lead * RATE) + plan.start
-  if (start < 0 || start + plan.length > data.length) {
+  const origin = Math.round(lead * RATE)
+  const start = origin + plan.start
+  if (start < -RATE * 0.25 || start + plan.length > data.length) {
     throw new Error('Capture was interrupted. Check your input and try again.')
   }
-  const raw = data.slice(start, start + plan.length)
+  // Without pre-roll some devices deliver their first input frame after
+  // playback starts. Pad the missing head rather than shifting the beat.
+  const slice = (from: number) => {
+    const out = new Float32Array(plan.length)
+    out.set(data.subarray(Math.max(0, from), from + plan.length), Math.max(0, -from))
+    return out
+  }
+  const raw = slice(start)
   if (!raw.some((x) => Math.abs(x) > 0.00001)) throw new Error('No signal. Check your input and try again.')
-  const clean = plan.learn ? subtract(raw, data.subarray(start - plan.length, start)) : undefined
+  const clean = plan.learn ? subtract(raw, slice(origin)) : undefined
   for (const buffer of [raw, clean]) {
     if (!buffer) continue
     for (let i = 0; i < 128; i++) {

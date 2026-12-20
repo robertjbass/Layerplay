@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { RATE, guide, frames, mix, cut, subtract, readWav, wav, resample, empty } from '../src/audio.ts'
+import {
+  RATE,
+  guide,
+  guideClock,
+  monitor,
+  frames,
+  mix,
+  cut,
+  subtract,
+  readWav,
+  wav,
+  resample,
+  empty,
+} from '../src/audio.ts'
 
 test('a four-beat count and two bars at 96 BPM have exact positions', () => {
   const plan = guide(96, 2, new Float32Array(), true)
@@ -17,13 +30,13 @@ test('listen pass subtracts captured speaker response without changing the dry t
   const backing = Float32Array.from({ length }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 220 * i) / RATE))
   const plan = guide(120, 1, backing, true)
   assert.equal(plan.start, 2 * length)
-  assert.deepEqual(plan.samples.slice(length, length * 2), backing)
+  assert.deepEqual(plan.samples.slice(0, length), backing)
   const data = new Float32Array(plan.samples.length)
   const lead = 480
   const guitar = Float32Array.from({ length }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 523 * i) / RATE))
   for (let i = 0; i < length; i++) {
     const room = (backing[i - 220] ?? 0) * 0.7 + (backing[i - 630] ?? 0) * 0.25
-    data[lead + length + i] = room
+    data[lead + i] = room
     data[lead + 2 * length + i] = room + guitar[i]
   }
   const { raw, clean } = cut(data, plan, lead / RATE)
@@ -64,4 +77,45 @@ test('48 kHz WAV roundtrip and capture rate conversion preserve duration', () =>
   assert.ok(output.every((s, i) => Math.abs(s - input[i]) < 0.0001))
   assert.equal(resample(new Float32Array(44100), 44100).length, RATE)
   assert.throws(() => readWav(new ArrayBuffer(36)), /PCM WAV/)
+})
+
+test('count-in is independent, visual is silent and the fourth beat leads into recording', () => {
+  for (const mode of ['Off', 'Visual', 'Audio']) {
+    for (const count of [true, false]) {
+      const plan = guide(97, 2, new Float32Array(), false, mode, count)
+      assert.equal(plan.start, count ? frames(97, 1) : 0)
+      if (count) {
+        for (let i = 0; i < 4; i++) {
+          const clock = guideClock(plan, Math.ceil((plan.count * i) / 4), 2)
+          assert.equal(clock.phase, 'Count in')
+          assert.equal(clock.beat, i + 1)
+        }
+        assert.equal(plan.samples.subarray(0, plan.count).some(Boolean), mode !== 'Visual')
+      }
+      assert.equal(guideClock(plan, plan.start, 2).phase, 'Recording')
+      assert.equal(guideClock(plan, plan.start, 2).beat, 1)
+      assert.equal(plan.samples.subarray(plan.start).some(Boolean), mode === 'Audio')
+    }
+  }
+})
+
+test('audio click is on every beat, accents each bar and leaves the source unchanged', () => {
+  const backing = new Float32Array(frames(119, 4))
+  const clicked = monitor(backing, 119, 4, 'Audio')
+  for (let i = 0; i < 16; i++) {
+    const at = Math.round((i * backing.length) / 16)
+    assert.equal(clicked[at + 1], clicked[i % 4 === 0 ? 1 : Math.round(backing.length / 16) + 1])
+    assert.notEqual(clicked[at + 1], 0)
+  }
+  assert.notEqual(clicked[1], clicked[Math.round(backing.length / 16) + 1])
+  assert.ok(!backing.some(Boolean))
+})
+
+test('no count-in preserves the first beat when mic capture starts slightly late', () => {
+  const plan = guide(120, 1, new Float32Array(), false, 'Off', false)
+  const input = new Float32Array(plan.length)
+  input[100] = 0.75
+  const take = cut(input, plan, -0.01)
+  assert.equal(take.raw[580], 0.75)
+  assert.equal(take.raw.length, plan.length)
 })

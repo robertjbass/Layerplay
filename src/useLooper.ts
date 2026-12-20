@@ -5,6 +5,9 @@ import {
   empty,
   frames,
   guide,
+  guideClock,
+  monitor,
+  type Metronome,
   mix,
   RATE,
   type Device,
@@ -16,11 +19,13 @@ import { capture, inputs, play, save } from './device'
 
 export const system = { name: 'System default', uid: '' }
 const initial = { phase: 'Ready', fraction: 0, beat: 0 }
-const blank = () => Array.from({ length: 4 }, empty)
+const blank = () => [empty()]
 
 export function useLooper() {
   const [bpm, tempo] = useState(96)
   const [bars, length] = useState(2)
+  const [mode, setMode] = useState<Metronome>('Off')
+  const [countIn, setCountIn] = useState(true)
   const [tracks, setTracks] = useState(blank)
   const [history, previous] = useState<Track[]>()
   const [selected, select] = useState(0)
@@ -67,14 +72,14 @@ export function useLooper() {
     note(error instanceof Error ? error.message : 'Audio unavailable. Check your input.')
   }
 
-  async function listen(next = tracks, reduction = reduce, preserve = false) {
+  async function listen(next = tracks, reduction = reduce, preserve = false, metronome = mode) {
     const position = preserve && output.current ? output.current.time() % cycle : 0
     stop()
     const id = generation.current
-    if (!next.some((t) => t.take)) return
+    if (!next.some((t) => t.take) && metronome === 'Off') return
     show({ ...initial, phase: 'Playing' })
     try {
-      const player = await play(mix(next, reduction), true, position)
+      const player = await play(monitor(mix(next, reduction), bpm, bars, metronome), true, position)
       if (generation.current !== id) return player.stop()
       output.current = player
       const tick = () => {
@@ -101,7 +106,7 @@ export function useLooper() {
       if (!active()) return mic.close()
       input.current = mic
       label(mic.name)
-      const plan = guide(bpm, bars, mix(tracks, reduce), reduce)
+      const plan = guide(bpm, bars, mix(tracks, reduce), reduce, mode, countIn)
       const player = await play(plan.samples, false)
       if (!active()) return player.stop()
       output.current = player
@@ -113,18 +118,8 @@ export function useLooper() {
         if (performance.now() > timeout) throw new Error('Playback stalled. Check your audio connection.')
         const t = player.time()
         const frame = Math.round(t * RATE)
-        if (t > 0.25 && frame < plan.count && mic.time() > 0) leads.push(mic.time() - t)
-        const count = frame < plan.count
-        const learning = !count && frame < plan.start
-        const fraction = count
-          ? frame / plan.count
-          : (frame - (learning ? plan.count : plan.start)) / plan.length
-        const beats = count ? 4 : 4 * bars
-        show({
-          phase: count ? 'Count in' : learning ? 'Listening' : 'Recording',
-          fraction: Math.min(fraction, 1),
-          beat: Math.min(beats, 1 + Math.floor(fraction * beats)),
-        })
+        if (t > 0.25 && frame < Math.max(plan.start, RATE) && mic.time() > 0) leads.push(mic.time() - t)
+        show(guideClock(plan, frame, bars))
         if (frame > plan.start + plan.length + RATE * tail) break
         await new Promise<void>((resolve) => setTimeout(resolve, 24))
       }
@@ -133,7 +128,7 @@ export function useLooper() {
       const pcm = await mic.finish()
       if (!active()) return
       // Estimate the difference between the capture and playback timeline
-      // during the count-in. The user can compensate extra hardware delay.
+      // during pre-roll or the first second of recording. The user can compensate extra hardware delay.
       leads.sort((a, b) => a - b)
       const lead = leads[Math.floor(leads.length / 2)] ?? 0
       const take = cut(pcm, plan, lead + offset / 1000)
@@ -150,6 +145,25 @@ export function useLooper() {
     }
   }
 
+  function changeMode(next: Metronome) {
+    if (busy || mode === next) return
+    setMode(next)
+    if (playing) void listen(tracks, reduce, true, next)
+  }
+  function addTrack() {
+    if (busy) return
+    previous(tracks)
+    setTracks([...tracks, empty()])
+    select(tracks.length)
+  }
+  function removeTrack(index: number) {
+    if (busy || tracks.length <= 1) return
+    previous(tracks)
+    const next = tracks.filter((_, i) => i !== index)
+    if (tracks[index].take) update(next)
+    else setTracks(next)
+    select(Math.min(next.length - 1, selected > index ? selected - 1 : selected))
+  }
   function update(next: Track[]) {
     setTracks(next)
     if (playing) void listen(next, reduce, true)
@@ -171,7 +185,10 @@ export function useLooper() {
   }
   function clear(i?: number) {
     previous(tracks)
-    update(i === undefined ? blank() : tracks.map((t, j) => (j === i ? empty() : t)))
+    const next = i === undefined ? blank() : tracks.map((t, j) => (j === i ? empty() : t))
+    if (i === undefined) stop()
+    setTracks(next)
+    if (i !== undefined && playing) void listen(next, reduce, true)
     select(i ?? 0)
     note('')
   }
@@ -202,13 +219,13 @@ export function useLooper() {
     }
   }
   function changeTempo(next: number) {
-    if (!filled && !busy) {
+    if (!filled && !busy && !playing) {
       previous(undefined)
       tempo(next)
     }
   }
   function changeLength(next: number) {
-    if (!filled && !busy) {
+    if (!filled && !busy && !playing) {
       previous(undefined)
       length(next)
     }
@@ -217,6 +234,12 @@ export function useLooper() {
     bpm,
     bars,
     tracks,
+    mode,
+    changeMode,
+    countIn,
+    setCountIn,
+    addTrack,
+    removeTrack,
     history,
     selected,
     reduce,

@@ -1,19 +1,21 @@
 # Layerplay
 
-A four-track guitar looper for iPhone, Android and the web. The first version uses React Native, TypeScript and Expo SDK 58. [The earlier plan](LOOPER-PLAN.md) outlines future development, including a dedicated native engine.
+A multitrack guitar looper for iPhone, Android and the web. The first version uses React Native, TypeScript and Expo SDK 58. [The earlier plan](LOOPER-PLAN.md) outlines future development, including a dedicated native engine.
 
 ## Play a loop
 
 1. Open the project in a compatible Expo Go client on the same Wi-Fi as the development computer. For a desktop mic, use the browser preview on localhost.
 2. Connect an interface before recording, or try the built-in microphone. On iOS and web, tap the input name at the bottom, then **Find connected inputs**. Allow microphone access. Android uses the system recording route.
 3. Pick a tempo and one, two or four bars. The default two bars at 96 BPM last five seconds. The tempo and length lock when you have a take.
-4. Tap **Record**. Wait for four clicks and play on the next beat. The app closes the loop and plays the mix. The next empty track is automatically armed. Tap **Record** again to add a second part with a fresh count-in.
-5. Tap a track number to select it. The speaker icon mutes that track and the three dots open volume, replace and clear. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
-6. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. **Export before leaving.** The session lives in memory and is lost on reload or app termination.
+4. Choose **Off**, **Visual** or **Audio** for the metronome. Visual lights the four beats silently. Audio clicks on each beat with a higher pitch on beat one. With either enabled, tap **Play** to rehearse even before recording. Stop playback to change tempo or length. The click is excluded from WAV export, though a microphone can pick it up from speakers.
+5. **Count in** is independent and enabled by default. Tap **Record** and play after beats one through four. The count is silent in Visual mode. Off still gives you four lead-in clicks when Count in is checked. Turn off Count in to skip the lead-in.
+6. Start with one track. Tap **Add track** to create and arm a new one, then tap **Record**. Use the cross to remove an empty track. Clear all returns the session to one empty track.
+7. Tap a track number to select it. The speaker icon mutes that track and the three dots open volume, replace and clear. **Undo** restores the last take or clear. Adjust the recording offset in settings if new takes consistently land late.
+8. Tap **Export** to share or download one cycle of the audible mix as a mono 48 kHz, 16-bit WAV. **Export before leaving.** The session lives in memory and is lost on reload or app termination.
 
 ### Without headphones
 
-Turn on **Reduce speaker bleed** before adding a layer. After four clicks, stay quiet for one pass of the existing mix and start playing when the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
+Turn on **Reduce speaker bleed** before adding a layer. Stay quiet during the listening pass. The optional four-beat count follows, then the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
 
 This experimental approach estimates a small time shift and gain and subtracts a matching reference. It skips weak matches. Changes in the room, automatic gain, clipping and playing during the listening pass can all affect the result. Use headphones or an interface with direct monitoring when possible.
 
