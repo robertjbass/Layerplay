@@ -21,6 +21,12 @@ try {
     let instrument
     AudioContext.prototype.createMediaStreamSource = function () {
       instrument = this.createGain()
+      // A physical microphone delivers samples throughout the quiet count.
+      // Keep this synthetic stream connected even between oscillator bursts.
+      const room = this.createConstantSource()
+      room.offset.value = 0.000001
+      room.connect(instrument)
+      room.start()
       return instrument
     }
     const start = AudioBufferSourceNode.prototype.start

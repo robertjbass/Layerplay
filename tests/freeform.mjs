@@ -106,7 +106,7 @@ try {
   await click('End later')
   await click('Smooth to bar')
   await click('Preview loop join')
-  await visible('Stop preview')
+  await visible('Pause preview')
   await shot('smooth')
   await click('Apply trim')
   await visible('Pause loop')
