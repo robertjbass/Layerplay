@@ -28,6 +28,7 @@ type Router = {
   outputs(): Device[]
   current(): CurrentRoute
   openMic(uid: string): Promise<string>
+  openAcousticMic?(uid: string, probe: boolean): Promise<string>
   micTime(uri: string): number
   micLevel(uri: string): number
   finishMic(uri: string): void
@@ -40,6 +41,7 @@ type Router = {
 }
 const bridge = requireOptionalNativeModule<Router>('LayerplayRouting')
 const ios = Platform.OS === 'ios'
+export const canAcoustic = Platform.OS === 'android' && !!bridge?.openAcousticMic
 export const canChooseInput = ios || !!bridge
 export const canChooseOutput = !!bridge
 export const RoutePicker = bridge && ios ? requireNativeView<ViewProps>('LayerplayRouting') : null
@@ -122,7 +124,7 @@ export async function devices() {
   }
 }
 
-export async function capture(route: Routing): Promise<Input> {
+export async function capture(route: Routing, acoustic = false, probe = false): Promise<Input> {
   const uid = route.input.uid
   await permission()
   if (Platform.OS === 'ios') {
@@ -170,19 +172,19 @@ export async function capture(route: Routing): Promise<Input> {
 
   if (bridge) {
     const router = bridge
-    const uri = await router.openMic(uid)
-    const snapshot = async () => {
-      const bytes = await new File(uri).arrayBuffer()
-      return Float32Array.from(new Int16Array(bytes, 0, Math.floor(bytes.byteLength / 2)), (v) => v / 32768)
-    }
-    return {
-      name: currentRoute().input?.name || 'Android input',
-      level: () => router.micLevel?.(uri) ?? 0,
-      close: () => router.closeMic(uri),
-      time: () => router.micTime(uri),
+    const dual = acoustic && canAcoustic
+    const uri = dual ? await router.openAcousticMic!(uid, probe) : await router.openMic(uid)
+    const reader = (path: string): NonNullable<Input['cleaned']> => ({
+      async snapshot() {
+        const bytes = await new File(path).arrayBuffer()
+        return Float32Array.from(
+          new Int16Array(bytes, 0, Math.floor(bytes.byteLength / 2)),
+          (v) => v / 32768,
+        )
+      },
       async readFrames(from, count) {
         if (!count) return new Float32Array()
-        const handle = new File(uri).open(FileMode.ReadOnly)
+        const handle = new File(path).open(FileMode.ReadOnly)
         try {
           handle.offset = from * 2
           const b = await handle.readBytes(count * 2)
@@ -194,10 +196,18 @@ export async function capture(route: Routing): Promise<Input> {
           handle.close()
         }
       },
-      snapshot,
+    })
+    const raw = reader(uri)
+    return {
+      name: currentRoute().input?.name || 'Android input',
+      level: () => router.micLevel?.(uri) ?? 0,
+      close: () => router.closeMic(uri),
+      time: () => router.micTime(uri),
+      ...raw,
+      cleaned: dual ? reader(uri + '.clean') : undefined,
       async finish() {
         router.finishMic(uri)
-        return snapshot()
+        return raw.snapshot()
       },
     }
   }

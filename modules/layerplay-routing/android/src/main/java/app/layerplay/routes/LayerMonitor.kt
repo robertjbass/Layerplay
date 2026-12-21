@@ -14,7 +14,9 @@ internal class LayerMonitor(
   private val wav: ByteArray,
   private val recording: File,
   private val intro: Int,
-  private val first: Int
+  private val first: Int,
+  private val echo: AcousticEcho?,
+  private val checkSignal: ShortArray?
 ) {
   @Volatile private var running = true
   @Volatile var origin: Int? = null
@@ -28,6 +30,12 @@ internal class LayerMonitor(
         val ring = ShortArray(length)
         val block = ShortArray(480)
         val previous = ByteArray(block.size * 2)
+        if (checkSignal != null) {
+          echo?.publish(checkSignal, checkSignal.size)
+          check(track.write(checkSignal, 0, checkSignal.size, AudioTrack.WRITE_BLOCKING) == checkSignal.size) {
+            "Sound check interrupted."
+          }
+        }
         var frame = first.toLong()
         while (running) {
           val pos = if (frame < intro) frame.toInt() else intro + ((frame - intro) % length).toInt()
@@ -48,8 +56,10 @@ internal class LayerMonitor(
             if (i >= skip && i < skip + read) {
               ring[j] = clipped(ring[j].toInt() + sample(previous, (i - skip) * 2))
             }
-            block[i] = clipped(sample(wav, 44 + (pos+i)*2) + if (j < 0) 0 else ring[j].toInt())
+            val mixed = sample(wav, 44 + (pos+i)*2) + if (j < 0) 0 else ring[j].toInt()
+            block[i] = if (echo == null) clipped(mixed) else AcousticEcho.attenuate(mixed)
           }
+          echo?.publish(block, count)
           var sent = 0
           while (running && sent < count) {
             val written = track.write(block, sent, count - sent, AudioTrack.WRITE_BLOCKING)

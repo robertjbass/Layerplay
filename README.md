@@ -98,7 +98,13 @@ The native app exposes the **Finish** button for [iPhone Voice Control](https://
 
 ### Without headphones
 
-In Preset, open **Loop setup** and turn on **Reduce speaker bleed** before adding a layer. Stay quiet during the listening pass. The optional four-beat count follows, then the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
+**Beta 5 on Android** — Disconnect headphones and USB audio, use the phone mic and speaker, and set the media volume to a moderate level. In **Audio settings** or **Loop setup**, enable **Acoustic Mode**. Leave count-in on. Keep the phone still and stay quiet through a brief soft noise and four beats, then play. The sound check lasts 600 ms and runs once per manually counted take. It is excluded from your loop. Playback is reduced while recording and returns to normal afterward.
+
+Try a first rhythm and then a second layer. Mute the rhythm and listen to the second layer alone. Toggle Acoustic Mode off to compare with the original, then turn it back on before layering or exporting. The setting is saved with the loop. Existing recordings without a cleaned copy cannot be repaired by toggling it.
+
+This experimental filter models the speaker path at the start of each take, including the metronome and continuous overdubs. Immediate handoffs and uncounted starts skip the test sound and rely on matching the backing, so the first notes may have more spill. Moving the phone, changing volume, distortion, or strong room reflections can defeat cancellation. Use headphones with the mode off for maximum isolation. The paired recordings use additional local storage.
+
+On other platforms in Preset, open **Loop setup** and turn on **Reduce speaker bleed** before adding a layer. Stay quiet during the listening pass. The optional four-beat count follows, then the display says **Play now**. The phone records the sound of its own speaker through the mic, then compares that with the next pass. Keep the phone still and leave the volume alone. Switch the setting off to hear the untreated takes. It cannot retroactively clean a take that lacks a reference.
 
 This experimental approach estimates a small time shift and gain and subtracts a matching reference. It skips weak matches. Changes in the room, automatic gain, clipping and playing during the listening pass can all affect the result. Use headphones or an interface with direct monitoring when possible.
 

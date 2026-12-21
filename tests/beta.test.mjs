@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { frames, guide, monitor } from '../src/audio.ts'
+import { frames, guide, monitor, withCleanCapture } from '../src/audio.ts'
 import { addPass, readPass } from '../src/layers.ts'
 import { installedBetaLabel, latestBeta, isNewer, releaseApi, releases } from '../src/updates.ts'
 
@@ -75,4 +75,25 @@ test('guide level controls the count and the beat, leaving backing untouched', (
     assert.equal(loud.samples[360], base[360] * 2)
     assert.ok(Math.abs(loud.samples[loud.start + 360] - 0.05 - base[360] * 2) < 1e-6)
   }
+})
+
+test('acoustic cleanup keeps the untrimmed original and matches the selected frames', () => {
+  const raw = new Float32Array(4000).fill(0.5)
+  const filtered = new Float32Array(4500)
+  filtered[1800] = 0.25
+  const take = withCleanCapture({ raw: raw.slice(1000, 3000), source: { raw }, from: 1000 }, filtered, 300)
+  assert.equal(take.source.raw, raw)
+  assert.equal(take.source.clean[1500], 0.25)
+  assert.equal(take.clean[500], 0.25)
+  assert.equal(take.raw[500], 0.5)
+})
+
+test('clean silence stays silent through subsequent acoustic overdubs', () => {
+  const pass = new Float32Array(4000).fill(0.25)
+  const region = { from: 0, to: pass.length }
+  const first = addPass(undefined, pass, 0, region, 4000, undefined, new Float32Array(4000))
+  assert.equal(first.take.clean[2000], 0)
+  const next = addPass(first, pass, 0, region, 4000, undefined, pass)
+  assert.equal(next.take.clean[2000], 0.25)
+  assert.equal(next.take.raw[2000], 0.5)
 })

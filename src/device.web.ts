@@ -126,7 +126,8 @@ async function install(audio: AudioContext) {
   }
 }
 
-export async function capture(route: Routing): Promise<Input> {
+export const canAcoustic = false
+export async function capture(route: Routing, _acoustic = false, _probe = false): Promise<Input> {
   await selectRoute(route)
   const uid = route.input.uid
   const audio = await context()
