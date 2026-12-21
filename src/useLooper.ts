@@ -5,6 +5,7 @@ import { useLibrary } from './useLibrary'
 import { AppState, Platform } from 'react-native'
 import {
   cut,
+  withCleanCapture,
   beatSpan,
   sourceLength,
   captureRange,
@@ -31,6 +32,7 @@ import {
 } from './audio'
 import {
   capture,
+  canAcoustic,
   devices as discover,
   play,
   playLayers,
@@ -74,6 +76,7 @@ export function useLooper() {
   const [history, previous] = useState<Track[]>()
   const [selected, select] = useState(0)
   const [reduce, setReduce] = useState(false)
+  const acoustic = canAcoustic && reduce
   const [offsets, setOffsets] = useState<Record<string, number>>({})
   const [sink, setSink] = useState(system)
   const [sinks, setSinks] = useState<Device[]>([])
@@ -341,7 +344,7 @@ export function useLooper() {
     const n = range.to - range.from
     finishedAt.current = null
     const counted = filled && countIn
-    const plan = guide(bpm, bars, mix(base, reduce), reduce, mode, counted, sound, guideVolume)
+    const plan = guide(bpm, bars, mix(base, reduce), reduce && !acoustic, mode, counted, sound, guideVolume)
     const intro = plan.start
     const cycleStart = continuedAt !== undefined ? Math.max(0, mic.time() - continuedAt) : punch
     const firstFrame = intro ? 0 : Math.round(cycleStart * RATE) % n
@@ -372,6 +375,11 @@ export function useLooper() {
     const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 12))
     while (active()) {
       const frame = Math.round(backing.time() * RATE)
+      if (frame < firstFrame) {
+        if (performance.now() > deadline) throw new Error('Sound check stalled.')
+        await wait()
+        continue
+      }
       const captured = Math.round(mic.time() * RATE)
       if (frame > last) {
         last = frame
@@ -427,12 +435,21 @@ export function useLooper() {
         if (!active()) return
         if (plan.learn && !ref) ref = await readPass(mic, origin + delay, n)
         const audio = await readPass(mic, inputFrame, count)
+        const cleaned = mic.cleaned ? await readPass(mic.cleaned, inputFrame, count) : undefined
         if (!active()) return
         if (!audio.some((x) => Math.abs(x) > 0.00001) && done && !turn)
           throw new Error('No signal. Check your input and try again.')
         if (!accumulating) undoBase = base
         const next = base.slice()
-        next[target] = addPass(accumulating ? base[target] : undefined, audio, from, range, original, ref)
+        next[target] = addPass(
+          accumulating ? base[target] : undefined,
+          audio,
+          from,
+          range,
+          original,
+          ref,
+          cleaned,
+        )
         previous(undoBase)
         select(target)
         setTracks(next)
@@ -468,10 +485,10 @@ export function useLooper() {
     const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
     note('')
     finishedAt.current = null
-    show({ ...initial, phase: 'Connecting' })
+    show({ ...initial, phase: acoustic && countIn ? 'Sound check' : 'Connecting' })
     let base = tracks
     try {
-      let mic = await capture(routing)
+      let mic = await capture(routing, acoustic, countIn)
       if (!active()) return mic.close()
       input.current = mic
       label(mic.name)
@@ -558,9 +575,17 @@ export function useLooper() {
         if (!pcm) pcm = await mic.finish()
         if (!active()) return
         // Without a timing reference, shifting the first phrase can cut off the attack.
-        const take = countIn
+        let take = countIn
           ? countedTake(pcm, start, boundary, bpm, offset)
           : captureRange(pcm, start, boundary, clicks ? offset : 0)
+        if (mic.cleaned && clicks) {
+          const clean = await mic.cleaned.snapshot()
+          if (!active()) return
+          const origin = countIn
+            ? Math.round((start + Math.min(offset, 0) / 1000) * RATE)
+            : Math.round(start * RATE) + Math.round((offset * RATE) / 1000)
+          take = withCleanCapture(take, clean, origin)
+        }
         base = tracks.slice()
         base[selected] = { ...empty(), take }
         previous(tracks)
@@ -570,7 +595,7 @@ export function useLooper() {
         else {
           mic.close()
           input.current = null
-          mic = await capture(routing)
+          mic = await capture(routing, acoustic, false)
           if (!active()) return mic.close()
           input.current = mic
         }
@@ -596,13 +621,22 @@ export function useLooper() {
     endRequested.current = false
     const id = generation.current
     const active = () => generation.current === id
-    show({ ...initial, phase: 'Connecting' })
+    show({ ...initial, phase: acoustic && countIn ? 'Sound check' : 'Connecting' })
     try {
-      const mic = await capture(routing)
+      const mic = await capture(routing, acoustic, countIn)
       if (!active()) return mic.close()
       input.current = mic
       label(mic.name)
-      const plan = guide(bpm, bars, mix(tracks, reduce), reduce, mode, countIn, sound, guideVolume)
+      const plan = guide(
+        bpm,
+        bars,
+        mix(tracks, reduce),
+        reduce && !acoustic,
+        mode,
+        countIn,
+        sound,
+        guideVolume,
+      )
       const player = await play(routing, plan.samples, false)
       if (!active()) return player.stop()
       output.current = player
@@ -615,6 +649,10 @@ export function useLooper() {
       while (active()) {
         if (performance.now() > timeout) throw new Error('Playback stalled. Check your audio connection.')
         const t = player.time()
+        if (t < 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 12))
+          continue
+        }
         const frame = Math.round(t * RATE)
         if (t > 0.25 && frame < Math.max(plan.start, RATE) && mic.time() > 0) leads.push(mic.time() - t)
         show(guideClock(plan, frame, bars))
@@ -639,7 +677,12 @@ export function useLooper() {
       // during pre-roll or the first second of recording. The user can compensate extra hardware delay.
       leads.sort((a, b) => a - b)
       const lead = leads[Math.floor(leads.length / 2)] ?? 0
-      const take = cut(pcm, { ...plan, length: duration }, lead + offset / 1000)
+      let take = cut(pcm, { ...plan, length: duration }, lead + offset / 1000)
+      if (mic.cleaned) {
+        const clean = await mic.cleaned.snapshot()
+        if (!active()) return
+        take = withCleanCapture(take, clean, Math.round((lead + offset / 1000) * RATE) + plan.start)
+      }
       if (plan.learn && !take.clean) note('No matching bleed detected. Kept the original take.')
       const next = tracks.slice()
       // Early finish sets the first loop length. Later layers leave the
@@ -910,6 +953,7 @@ export function useLooper() {
     history,
     selected: draft?.target ?? selected,
     reduce,
+    acoustic,
     offset,
     device,
     devices,
@@ -932,7 +976,7 @@ export function useLooper() {
       if (filled || playing || busy || free === freeform) return
       previous(undefined)
       setFreeform(free)
-      if (free) setReduce(false)
+      if (free && !canAcoustic) setReduce(false)
       note('')
     },
     cycle,

@@ -12,7 +12,7 @@ import {
 // Read only this pass on the phone. A multi-minute overdub shouldn't copy the
 // entire microphone recording on every wrap. Pad a short missing leading edge
 // when the microphone opens later than the output device.
-export async function readPass(mic: Input, from: number, count: number) {
+export async function readPass(mic: Pick<Input, 'snapshot' | 'readFrames'>, from: number, count: number) {
   const skip = Math.min(count, Math.max(0, -from))
   const start = Math.max(0, from)
   const data = mic.readFrames
@@ -35,6 +35,7 @@ export function addPass(
   region: Region,
   original: number,
   reference?: Float32Array,
+  cleaned?: Float32Array,
 ): Track {
   const n = region.to - region.from
   if (at < 0 || audio.length + at > n || !audio.length) throw new Error('Invalid layer boundary.')
@@ -48,7 +49,11 @@ export function addPass(
     for (let i = 0; i < incoming.length; i++) sum[at + i] += incoming[i]
     return sum
   }
-  const filtered = reference && subtract(pass, reference.subarray(at, at + pass.length))
+  const filtered = cleaned
+    ? cleaned.some((x) => Math.abs(x) > 0.00001)
+      ? captureRange(cleaned, 0, cleaned.length / RATE, 0).raw
+      : cleaned
+    : reference && subtract(pass, reference.subarray(at, at + pass.length))
   const take = placeTake({ raw: combine(pass, prev?.raw) }, region, original)
   if (filtered || prev?.clean) {
     const clean = placeTake({ raw: combine(filtered ?? pass, prev?.clean ?? prev?.raw) }, region, original)

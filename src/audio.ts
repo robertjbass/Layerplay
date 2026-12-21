@@ -17,6 +17,7 @@ export type Input = {
   close(): void
   time(): number
   readFrames?(from: number, count: number): Promise<Float32Array>
+  cleaned?: Pick<Input, 'snapshot' | 'readFrames'>
   snapshot(): Promise<Float32Array>
   finish(): Promise<Float32Array>
 }
@@ -99,6 +100,23 @@ export function trimLoop(tracks: Track[], region: Region): Track[] {
           }
     return { ...track, take }
   })
+}
+
+// The original and the acoustic capture share one sample clock. Apply the
+// original selection to both, even when the cleaned track is entirely quiet.
+export function withCleanCapture(take: Take, pcm: Float32Array, startFrame: number): Take {
+  const source = take.source ?? take
+  const clean = new Float32Array(source.raw.length)
+  const skip = Math.max(0, -startFrame)
+  if (skip < clean.length) clean.set(pcm.subarray(Math.max(0, startFrame), startFrame + clean.length), skip)
+  fade(clean)
+  if (!take.source) return { ...take, clean }
+  const from = take.from ?? 0
+  return {
+    ...take,
+    source: { ...source, clean },
+    clean: renderRegion(clean, { from, to: from + take.raw.length, overlap: take.overlap }),
+  }
 }
 
 // A new layer recorded over a selection is silent outside that selection.

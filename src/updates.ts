@@ -3,7 +3,7 @@
 const distribution = 'robertjbass/Layerplay-Releases'
 export const releases = 'https://github.com/' + distribution + '/releases'
 export const releaseApi = 'https://api.github.com/repos/' + distribution + '/releases?per_page=100'
-export const betaVersion = '0.1.0-beta.4'
+export const betaVersion = '0.1.0-beta.5'
 
 export function installedBetaLabel(version: string) {
   const parts = versionParts(version)

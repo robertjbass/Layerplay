@@ -28,6 +28,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Test Android acoustic filter against synthetic speaker paths
+        run: |
+          javac -d "$RUNNER_TEMP" modules/layerplay-routing/android/src/main/java/app/layerplay/routes/AcousticEcho.java tests/AcousticEchoTest.java
+          java -cp "$RUNNER_TEMP" app.layerplay.routes.AcousticEchoTest
       - name: Build web app
         run: npx expo export --platform web
       - name: Test recording and editing with simulated audio

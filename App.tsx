@@ -46,7 +46,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react-native'
-import { canChooseOutput, canChooseInput, RoutePicker } from './src/device'
+import { canAcoustic, canChooseOutput, canChooseInput, RoutePicker } from './src/device'
 import { usePerformanceLayout } from './src/usePerformanceLayout'
 import { BetaUpdater } from './src/BetaUpdater'
 import { TrimEditor } from './src/TrimEditor'
@@ -534,6 +534,37 @@ function Step({
   )
 }
 
+function AcousticSwitch({ l }: { l: Looper }) {
+  return (
+    <Btn
+      label={l.acoustic ? 'Disable Acoustic Mode' : 'Enable Acoustic Mode'}
+      disabled={l.busy}
+      action={l.toggle}
+      style={[s.settings, s.row, { padding: 12, gap: 10, paddingHorizontal: 12 }]}
+    >
+      <AudioLines color={l.acoustic ? accent : dim} size={21} />
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={s.main}>Acoustic Mode</Text>
+        <Text style={s.caption}>
+          {!l.acoustic
+            ? 'Phone mic + speaker. Reduce bleed while layering.'
+            : l.countIn
+              ? 'Stay quiet for a short sound check before the four beats. Keep the phone still.'
+              : 'Instant start. Turn on count-in for better cancellation.'}
+        </Text>
+        {l.tracks.some((track) => track.take?.clean) && (
+          <Text style={s.caption}>
+            {l.acoustic
+              ? 'Playing cleaned takes. Turn off for originals.'
+              : 'Playing originals. Turn on for cleaned takes.'}
+          </Text>
+        )}
+      </View>
+      <Text style={[s.main, { color: l.acoustic ? accent : dim }]}>{l.acoustic ? 'On' : 'Off'}</Text>
+    </Btn>
+  )
+}
+
 function AudioSetup({ l }: { l: Looper }) {
   const measuring = !!l.progress
   const lock = measuring || l.searching
@@ -998,7 +1029,9 @@ function LoopSetup({ l }: { l: Looper }) {
           </Text>
         </View>
       )}
-      {l.freeform ? (
+      {canAcoustic ? (
+        <AcousticSwitch l={l} />
+      ) : l.freeform ? (
         <Text style={s.caption}>Use headphones for live layering. No extra listening pass.</Text>
       ) : (
         <Btn
@@ -1903,6 +1936,7 @@ function PerformanceScreen() {
               <View style={[s.row, { gap: 6, flex: 1 }]}>
                 <Headphones color={theme.soft} size={16} />
                 <Text numberOfLines={1} style={[s.caption, { color: theme.soft, flexShrink: 1 }]}>
+                  {l.acoustic ? 'Acoustic · ' : ''}
                   {l.outputName || l.sink.name}
                 </Text>
               </View>
@@ -1995,6 +2029,7 @@ function PerformanceScreen() {
                 />
               ) : panel === 'settings' ? (
                 <>
+                  {canAcoustic && <AcousticSwitch l={l} />}
                   <LayoutPicker setting={layout} />
                   <BetaUpdater disabled={l.busy || l.playing || l.library.saving} />
                   <AudioSetup l={l} />
@@ -2025,8 +2060,10 @@ function PerformanceScreen() {
                   )}
                   <Text style={s.body}>
                     Count-in gives you four clicks and flashes before recording. Visual keeps the pulse
-                    going silently. Audio adds a click on each beat. With bleed reduction, stay quiet for
-                    the listening pass before the count-in.
+                    going silently. Audio adds a click on each beat.{' '}
+                    {canAcoustic
+                      ? 'Acoustic Mode lowers speaker playback while recording. Use a moderate volume and keep the phone still.'
+                      : 'With bleed reduction, stay quiet for the listening pass before the count-in.'}
                   </Text>
                   <Text style={s.body}>
                     Completed loops save locally in My Loops. Export a WAV to share your mix.

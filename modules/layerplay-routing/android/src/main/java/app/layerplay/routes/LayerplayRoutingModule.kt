@@ -29,6 +29,7 @@ class LayerplayRoutingModule : Module() {
   private var player: AudioTrack? = null
   @Volatile private var monitor: LayerMonitor? = null
   private var playingUri = ""
+  private var prefix = 0
 
   private fun devices(input: Boolean) =
     manager.getDevices(if (input) AudioManager.GET_DEVICES_INPUTS else AudioManager.GET_DEVICES_OUTPUTS)
@@ -67,6 +68,7 @@ class LayerplayRoutingModule : Module() {
     }
 
     AsyncFunction("openMic") { uid: String -> startCapture(uid) }
+    AsyncFunction("openAcousticMic") { uid: String, check: Boolean -> startCapture(uid, true, check) }
     Function("micTime") { uri: String ->
       mic?.takeIf { it.uri == uri }?.seconds() ?: 0.0
     }
@@ -88,7 +90,7 @@ class LayerplayRoutingModule : Module() {
     }
     Function("position") { uri: String ->
       if (uri == playingUri) monitor?.failure?.let { throw it }
-      if (uri == playingUri) (player?.playbackHeadPosition ?: 0).toDouble() / RATE else 0.0
+      if (uri == playingUri) ((player?.playbackHeadPosition ?: 0) - prefix).toDouble() / RATE else 0.0
     }
     Function("stop") { uri: String -> stopPlayer(uri) }
     OnDestroy {
@@ -99,7 +101,7 @@ class LayerplayRoutingModule : Module() {
 
   @Synchronized
   @SuppressLint("MissingPermission") // JS requests RECORD_AUDIO before opening a stream.
-  private fun startCapture(uid: String): String {
+  private fun startCapture(uid: String, acoustic: Boolean = false, probe: Boolean = false): String {
     closeCapture(mic?.uri)
     val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
     check(min > 0) { "The microphone cannot record at 48 kHz." }
@@ -111,7 +113,14 @@ class LayerplayRoutingModule : Module() {
         select(record, true, uid)
         record.startRecording()
         check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone unavailable." }
-        val capture = Capture(record, file)
+        val capture = Capture(record, file, acoustic, probe)
+        if (probe) {
+          // Give the input clock a head start, even on a cold audio route.
+          val until = android.os.SystemClock.elapsedRealtime() + 450
+          while (capture.frames() < 1920 && android.os.SystemClock.elapsedRealtime() < until) {
+            android.os.SystemClock.sleep(5)
+          }
+        }
         mic = capture
         return capture.uri
       } catch (error: Throwable) {
@@ -136,8 +145,28 @@ class LayerplayRoutingModule : Module() {
   private fun startPlayer(uri: String, uid: String, loop: Boolean, intro: Int? = null, first: Int = 0) {
     stopPlayer(playingUri)
     // Input is always the mono PCM16 WAV from Layerplay's own encoder.
-    val bytes = File(requireNotNull(Uri.parse(uri).path)).readBytes()
+    val source = File(requireNotNull(Uri.parse(uri).path)).readBytes()
+    val capture = mic
+    val acoustic = capture?.cleanFile != null
+    val probe = if (acoustic && capture?.needsCheck == true) AcousticEcho.probe() else null
+    prefix = probe?.size ?: 0
+    val bytes = if (probe != null && intro == null) {
+      ByteArray(source.size + 2 * prefix).also { out ->
+        source.copyInto(out, 44 + 2 * prefix, 44)
+        for (i in probe.indices) {
+          out[44+i*2] = probe[i].toByte()
+          out[45+i*2] = (probe[i].toInt() shr 8).toByte()
+        }
+      }
+    } else source
     val size = bytes.size - 44
+    if (acoustic && intro == null) {
+      for (i in 44+2*prefix until bytes.size step 2) {
+        val x = AcousticEcho.attenuate((bytes[i].toInt() and 255) or (bytes[i+1].toInt() shl 8))
+        bytes[i] = x.toByte()
+        bytes[i+1] = (x.toInt() shr 8).toByte()
+      }
+    }
     val bufferSize = if (intro == null) size else maxOf(8192,
       AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2)
     val track = AudioTrack.Builder()
@@ -150,10 +179,14 @@ class LayerplayRoutingModule : Module() {
     try {
       select(track, false, uid)
       if (intro == null) check(track.write(bytes, 44, size) == size) { "Unable to load loop." }
-      if (loop) check(track.setLoopPoints(0, size / 2, -1) == AudioTrack.SUCCESS) { "Unable to loop playback." }
+      if (loop) check(track.setLoopPoints(prefix, size / 2, -1) == AudioTrack.SUCCESS) { "Unable to loop playback." }
+      val echo = if (acoustic && capture != null) {
+        capture.needsCheck = false
+        AcousticEcho(bytes, loop, intro != null, capture.frames(), probe != null).also { capture.echo = it }
+      } else null
       if (intro != null) {
         require(intro in 0 until size / 2 && first in 0 until size / 2)
-        monitor = LayerMonitor(track, bytes, requireNotNull(mic).file, intro, first)
+        monitor = LayerMonitor(track, bytes, capture?.cleanFile ?: requireNotNull(mic).file, intro, first, echo, probe)
       }
       track.play()
       player = track
@@ -173,11 +206,16 @@ class LayerplayRoutingModule : Module() {
     monitor = null
     player?.release()
     player = null
+    mic?.echo = null
+    prefix = 0
     playingUri = ""
   }
 }
 
-private class Capture(val record: AudioRecord, val file: File) {
+private class Capture(val record: AudioRecord, val file: File, acoustic: Boolean, var needsCheck: Boolean) {
+  val cleanFile = if (acoustic) File(file.path + ".clean") else null
+  @Volatile var echo: AcousticEcho? = null
+  fun frames() = bytes / 2
   val uri = Uri.fromFile(file).toString()
   val peak = java.util.concurrent.atomic.AtomicInteger(0)
   @Volatile private var running = true
@@ -186,19 +224,27 @@ private class Capture(val record: AudioRecord, val file: File) {
   private val writer = thread(name = "Layerplay capture") {
     try {
       file.outputStream().use { out ->
-        val block = ByteArray(960)
-        while (running) {
-          val n = record.read(block, 0, block.size)
-          if (n > 0) {
-            out.write(block, 0, n)
-            bytes += n
-            var level = 0
-            for (i in 0 until n - 1 step 2) {
-              val sample = (block[i].toInt() and 255) or (block[i+1].toInt() shl 8)
-              level = maxOf(level, kotlin.math.abs(sample))
-            }
-            if (level > peak.get()) peak.set(level)
-          } else if (running) error("Microphone disconnected.")
+        cleanFile?.outputStream().use { cleaned ->
+          val block = ByteArray(960)
+          val filtered = ByteArray(960)
+          while (running) {
+            val n = record.read(block, 0, block.size)
+            if (n > 0) {
+              out.write(block, 0, n)
+              if (cleaned != null) {
+                val processor = echo
+                processor?.process(block, filtered, n, frames())
+                cleaned.write(if (processor == null) block else filtered, 0, n)
+              }
+              bytes += n
+              var level = 0
+              for (i in 0 until n - 1 step 2) {
+                val sample = (block[i].toInt() and 255) or (block[i+1].toInt() shl 8)
+                level = maxOf(level, kotlin.math.abs(sample))
+              }
+              if (level > peak.get()) peak.set(level)
+            } else if (running) error("Microphone disconnected.")
+          }
         }
       }
     } catch (error: Throwable) {
@@ -227,6 +273,7 @@ private class Capture(val record: AudioRecord, val file: File) {
   fun close() {
     stop()
     record.release()
+    cleanFile?.delete()
     file.delete()
   }
 }
